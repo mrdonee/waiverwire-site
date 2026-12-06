@@ -16,10 +16,11 @@
 </head>
 <body>
 <h1>WaiverWire privacy policy</h1>
-<p class="meta">Last updated December 4, 2026</p>
+<p class="meta">Last updated December 7, 2026</p>
 
 <p>WaiverWire is a Chrome extension that loads your ESPN fantasy football league into a private stats service,
-then shows power rankings, records and trade ideas, and answers questions about the league. This page says what it
+then shows power rankings, records and trade ideas, and answers questions about the league. Its web app (for
+phones) shows the same for leagues already loaded; it never connects to ESPN. This page says what it
 collects, why, and how to delete it. WaiverWire is not affiliated with ESPN.</p>
 
 <h2>What we collect</h2>
@@ -32,6 +33,12 @@ collects, why, and how to delete it. WaiverWire is not affiliated with ESPN.</p>
     any member of the league who joins it in WaiverWire can see it.</li>
   <li><strong>Which leagues you're in.</strong> Your memberships, the leagues you have joined or left, and a log of
     your syncs, joins and leaves (with your account ID and the time), used to apply limits and fix problems.</li>
+  <li><strong>Which owner you are.</strong> In the web app you pick your name from your league's owners on ESPN.
+    We keep that pick so you stay in the league each season; if your league's latest season no longer includes that
+    owner, you're removed from the league in WaiverWire 30 days later. Other members see only that a name is taken,
+    not by whom.</li>
+  <li><strong>Invite links.</strong> When you create a link to invite league mates, we keep which league it's for,
+    that you made it, when it expires and how many more people can use it.</li>
   <li><strong>Your questions.</strong> Questions you ask in the chat, with the last few turns of the conversation,
     are sent to our service to answer them.</li>
   <li><strong>Usage counters.</strong> How many requests, syncs and questions your account has made recently, to
@@ -44,7 +51,7 @@ collects, why, and how to delete it. WaiverWire is not affiliated with ESPN.</p>
 <h2>What we don't collect</h2>
 <ul>
   <li>Your ESPN password or cookies. The extension never reads them; your browser sends them to ESPN as it would
-    on any ESPN page, and they never reach us.</li>
+    on any ESPN page, and they never reach us. The web app doesn't use them at all.</li>
   <li>Your browsing history, or anything from sites other than ESPN's fantasy pages.</li>
   <li>Card or bank details. Payments go through Stripe, sold through Link, Stripe's payment service; they never
     reach us.</li>
@@ -53,33 +60,38 @@ collects, why, and how to delete it. WaiverWire is not affiliated with ESPN.</p>
 
 <h2>Who processes it</h2>
 <ul>
-  <li><strong>Amazon Web Services</strong> hosts the service, its database and sign-in (Amazon Cognito), in the
-    United States (Oregon).</li>
+  <li><strong>A cloud hosting provider</strong> runs the service and stores its data in the United States.</li>
   <li><strong>Google</strong> signs you in.</li>
+  <li><strong>Our website host</strong> serves this site and the web app's pages. Like any web host, it sees the
+    network address each request comes from.</li>
   <li><strong>Stripe</strong> (through Link) takes payments for paid leagues, under
     <a href="https://stripe.com/privacy">Stripe's privacy policy</a>.</li>
-  <li><strong>Anthropic</strong> (its Claude model) reads your questions and league stats to write answers and the
-    league's weekly fun facts. Anthropic doesn't train its models on them.</li>
+  <li><strong>An AI provider</strong> reads your questions and league stats to write answers, the league's weekly
+    fun facts and its season recap. It doesn't use them to train its models.</li>
 </ul>
 
 <h2>What stays in your browser</h2>
 <p>Your sign-in, the league and team you picked, your chat history and sync times are kept in Chrome's extension
-storage on your computer. Signing out clears them.</p>
+storage on your computer. In the web app, your sign-in, league, team and chat history are kept in your browser's
+storage for this site on that device. Signing out clears them.</p>
 
 <h2>How long we keep it</h2>
 <ul>
   <li>Your account, memberships and sync log: until you delete your account.</li>
+  <li>Which owner you are: until you leave the league, are removed from it, or delete your account.</li>
+  <li>Invite links: deleted a day or two after they expire, 30 days after they're made.</li>
   <li>League data: while anyone is still a member of that league in WaiverWire.</li>
   <li>A paid league's payment record: while the league is in WaiverWire. Stripe keeps its own payment records as the
     law requires.</li>
-  <li>Service logs, which can include the questions you asked: 3 months.</li>
+  <li>Service logs, which can include the questions you asked: 6 months.</li>
 </ul>
 
 <h2>Deleting your data</h2>
-<p>Open the extension's <strong>Sync</strong> tab and choose <strong>Delete my account</strong>. That deletes at
-once your account, your memberships, league history and sync log, your usage counters, and every league you were
+<p>Open the extension's <strong>Sync</strong> tab (the web app's <strong>Account</strong> tab) and choose
+<strong>Delete my account</strong>. That deletes at
+once your account, your memberships, owner picks, league history and sync log, your usage counters, and every league you were
 the last member of. Any league you paid for stops renewing; it stays paid until the end of the year you paid for. Leagues other people are still in keep their league data, since it belongs to them too.
-Service logs expire within 3 months. You can also leave a single league from the Sync tab. If you can't use the extension, email <a href="mailto:waiverwire.app@gmail.com">waiverwire.app@gmail.com</a> to have your data deleted.</p>
+Service logs expire within 6 months. You can also leave a single league from the same tab. If you can't use the extension, email <a href="mailto:waiverwire.app@gmail.com">waiverwire.app@gmail.com</a> to have your data deleted.</p>
 
 <h2>Children</h2>
 <p>WaiverWire isn't meant for children under 13, and we don't knowingly collect their data.</p>
