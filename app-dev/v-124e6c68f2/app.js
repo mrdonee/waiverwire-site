@@ -214,8 +214,7 @@ async function makeInvite() {
     const url = `${APP_URL}?invite=${encodeURIComponent(r.token)}`;
     const until = new Date(r.expires * 1000).toLocaleDateString([], {month: "short", day: "numeric"});
     $("invite-url").value = url;
-    $("invite-about").textContent = `Works until ${until}, for up to ${r.uses} people. Post it in your league's ` +
-      "group chat.";
+    $("invite-about").textContent = `Works until ${until}, for up to ${r.uses} people.`;
     $("invite-result").classList.remove("hidden");
     $("invite-share").classList.toggle("hidden", !navigator.share);
   } catch (e) {
@@ -265,6 +264,7 @@ async function acceptInvite() {
 
 let installEvent = null;
 window.addEventListener("beforeinstallprompt", (e) => {  // Android Chrome: our own Install button
+  if (!/Android/.test(navigator.userAgent)) return;  // a computer: leave Chrome's own install option alone
   e.preventDefault();
   installEvent = e;
   showInstallTip();
@@ -277,7 +277,8 @@ function showInstallTip() {
   if (installed || tipClosed) return;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);  // iPads report a Mac
-  if (!ios && !installEvent) return;
+  const phone = ios || (/Android/.test(navigator.userAgent) && matchMedia("(pointer: coarse)").matches);
+  if (!phone || (!ios && !installEvent)) return;  // a computer: the extension's the way there, so no tip
   $("install-steps").classList.toggle("hidden", !ios);  // iPhone: by hand, step by step; Android: Install
   $("install-go").classList.toggle("hidden", !installEvent);
   $("install-tip").classList.remove("hidden");
