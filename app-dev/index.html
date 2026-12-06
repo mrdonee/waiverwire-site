@@ -195,10 +195,10 @@
     <img class="logo" src="icons/icon-128.png" srcset="icons/icon-128.png 1x, icons/icon-256.png 2x" alt="">
     <div class="title">
       <h1>WaiverWire</h1>
-      <div id="signed-out-head" class="who">Not signed in</div>
+      <div id="signed-out-head" class="who hidden">Not signed in</div>
       <div id="signed-in-head" class="who hidden"><span id="email"></span></div>
     </div>
-    <button id="sign-out" type="button" class="small">Sign out</button>
+    <button id="sign-out" type="button" class="small hidden">Sign out</button>
   </header>
   <p id="web-msg" class="note web-msg hidden" role="status"></p>
   <div id="install-tip" class="card web-tip hidden">
@@ -251,7 +251,8 @@
   </div>
   <p id="history-note" class="note hidden" role="status"></p>
 
-  <div id="signed-out">
+  <!-- signed-out and signed-in parts start hidden; render() shows the right one once it knows -->
+  <div id="signed-out" class="hidden">
     <div class="card">
       <h1>Welcome</h1>
       <p>Sign in or create an account.</p>
