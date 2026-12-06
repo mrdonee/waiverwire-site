@@ -254,7 +254,9 @@ async function acceptInvite() {
   }
 }
 
-// ---- install tip: once, on a phone browser that isn't already the installed app ----
+// ---- install tip: on every visit in a phone's browser, never in the installed app ----
+// The installed app (opened from its home-screen icon) is detectable; whether Safari's user already added one
+// isn't (iPhone keeps them apart), so the browser keeps showing it. "Not now" hides it until the next visit.
 
 let installEvent = null;
 window.addEventListener("beforeinstallprompt", (e) => {  // Android Chrome: our own Install button
@@ -263,10 +265,13 @@ window.addEventListener("beforeinstallprompt", (e) => {  // Android Chrome: our 
   showInstallTip();
 });
 
+let tipClosed = false;  // this visit only
+
 function showInstallTip() {
   const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
-  if (installed || store.get("installTipSeen")) return;
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  if (installed || tipClosed) return;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);  // iPads report a Mac
   if (!ios && !installEvent) return;
   $("install-steps").classList.toggle("hidden", !ios);  // iPhone: by hand, step by step; Android: Install
   $("install-go").classList.toggle("hidden", !installEvent);
@@ -274,7 +279,7 @@ function showInstallTip() {
 }
 
 function closeInstallTip() {
-  store.set("installTipSeen", true);
+  tipClosed = true;
   $("install-tip").classList.add("hidden");
 }
 
