@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src https://jzma4rf2mi.execute-api.us-west-2.amazonaws.com https://waiverwire-dev-032424782214.auth.us-west-2.amazoncognito.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1b1e24" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="WaiverWire">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" href="icons/icon-32.png">
+  <title>WaiverWire</title>
+  <style>
+    :root {
+      --bg: #f6f7f9; --surface: #ffffff; --surface-2: #f0f2f5; --border: #e2e5ea; --text: #15181d;
+      --muted: #5c6470; --accent: #1f5fd6; --accent-text: #ffffff; --accent-soft: #e7efff;
+      --good: #12733a; --good-soft: #e5f5eb; --bad: #b42318; --bad-soft: #fdecea;
+      --cta: #c2410c; --cta-text: #ffffff; --cta-soft: #fff1e8;
+      --radius: 10px; --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121418; --surface: #1b1e24; --surface-2: #23272f; --border: #2f343d; --text: #e9ecf1;
+        --muted: #9aa3b0; --accent: #6b9bff; --accent-text: #0b1220; --accent-soft: #1f2a44;
+        --good: #5fd08a; --good-soft: #17301f; --bad: #ff8a80; --bad-soft: #3a1d1b;
+        --cta: #ff922b; --cta-text: #1a0f00; --cta-soft: #3a2414;
+        --shadow: none;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text);
+           background: var(--bg); display: flex; flex-direction: column; }
+    p { margin: 0; }
+    h2 { font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+         margin: 18px 0 8px; }
+    h2:first-child { margin-top: 4px; }
+
+    /* header */
+    header { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: var(--surface);
+             border-bottom: 1px solid var(--border); }
+    .logo { width: 36px; height: 36px; border-radius: 9px; flex: none; display: block; object-fit: cover; }
+    .title { flex: 1; min-width: 0; }
+    h1 { font-size: 15px; margin: 0; font-weight: 700; }
+    .who { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* tabs */
+    .team-bar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--surface);
+                border-bottom: 1px solid var(--border); }
+    .team-bar label { margin: 0; white-space: nowrap; }
+    .team-bar select { padding: 5px 8px; }
+    .team-bar.unset select { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+    [role="tablist"] { display: flex; gap: 4px; padding: 8px 10px; background: var(--surface);
+                       border-bottom: 1px solid var(--border); }
+    [role="tab"] { flex: 1; padding: 7px 4px; border: 0; border-radius: 8px; background: none; font: inherit;
+                   font-size: 13px; font-weight: 550; color: var(--muted); cursor: pointer; }
+    [role="tab"]:hover { background: var(--surface-2); color: var(--text); }
+    [role="tab"][aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
+    [role="tabpanel"] { flex: 1; overflow: auto; padding: 14px; min-height: 0; }
+
+    /* controls */
+    button { font: inherit; cursor: pointer; border-radius: 8px; padding: 7px 14px; font-weight: 600;
+             border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+    button:hover:not(:disabled) { background: var(--surface-2); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+    button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
+    button.small { padding: 3px 10px; font-size: 12px; font-weight: 550; }
+    button.icon { display: inline-flex; align-items: center; justify-content: center; padding: 5px 7px;
+                  color: var(--muted); }
+    button.icon:hover:not(:disabled) { color: var(--text); }
+    button.icon svg { display: block; }
+    button:disabled { cursor: default; opacity: .55; }
+    label { display: block; font-size: 12px; font-weight: 650; color: var(--muted); margin: 12px 0 4px; }
+    label:first-child { margin-top: 0; }
+    input, select, textarea { width: 100%; font: inherit; color: var(--text); background: var(--surface);
+                              border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); outline: none; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+            box-shadow: var(--shadow); padding: 12px 14px; }
+    .card + .card { margin-top: 10px; }
+    .meta { font-size: 12px; color: var(--muted); }
+    .meta a { color: var(--accent); }
+    .status { font-size: 13px; color: var(--muted); white-space: pre-wrap; margin-top: 8px; }
+    .error { color: var(--bad); }
+    /* The prompt card: a setup step that blocks everything else (open your league, add it, join it). */
+    .join-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+                background: var(--cta-soft); border-color: var(--cta); border-left: 4px solid var(--cta); }
+    .join-bar p { margin: 0; font-weight: 650; color: var(--text); }
+    .join-bar button { flex-shrink: 0; }
+    /* a call to action (Join): orange, apart from blue buttons and green/red for good/bad */
+    button.cta { background: var(--cta); border-color: var(--cta); color: var(--cta-text); }
+    button.cta:hover:not(:disabled) { filter: brightness(1.08); background: var(--cta); }
+    button.danger { color: var(--bad); border-color: var(--bad); }
+    button.link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
+    button.link.danger-text { color: var(--bad); }
+    .hidden { display: none !important; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+
+    /* sign-in */
+    #signed-out { flex: 1; display: grid; place-items: center; padding: 24px; text-align: center; }
+    #signed-out .card { max-width: 300px; padding: 22px; }
+    #signed-out p { color: var(--muted); margin: 6px 0 16px; }
+
+    /* chat */
+    #chat-panel { display: flex; flex-direction: column; padding: 0; }
+    .chat-bar { display: flex; justify-content: flex-end; padding: 8px 14px 0; }
+    #messages { flex: 1; overflow: auto; padding: 8px 14px 14px; display: flex; flex-direction: column; }
+    .empty { margin: auto 0; text-align: center; color: var(--muted); padding: 20px 6px; }
+    .empty strong { display: block; color: var(--text); font-size: 15px; margin-bottom: 4px; }
+    .chips { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+    .chip { text-align: left; font-weight: 500; font-size: 13px; border-radius: 999px; padding: 6px 12px; }
+    .q { align-self: flex-end; max-width: 85%; background: var(--accent); color: var(--accent-text);
+         border-radius: 14px 14px 4px 14px; padding: 8px 12px; margin: 10px 0 6px; white-space: pre-wrap; }
+    .a { align-self: stretch; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
+         border-radius: 14px 14px 14px 4px; padding: 10px 12px; }
+    .a p { white-space: pre-wrap; }
+    .a .meta { margin-top: 8px; }
+    .composer { display: flex; gap: 8px; align-items: flex-end; padding: 10px 14px 12px;
+                background: var(--surface); border-top: 1px solid var(--border); }
+    .composer textarea { resize: none; min-height: 40px; max-height: 120px; }
+
+    /* tables */
+    .table-wrap { overflow-x: auto; margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; }
+    table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+    th { text-align: left; font-weight: 650; color: var(--muted); background: var(--surface-2); }
+    th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    tr:last-child td { border-bottom: 0; }
+    td.up { color: var(--good); font-weight: 650; }
+    td.down { color: var(--bad); font-weight: 650; }
+
+    /* fun facts */
+    ul.facts { list-style: none; padding: 0; margin: 0; }
+    ul.facts li { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent);
+                  border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 14px; margin-bottom: 10px; }
+
+    /* league: power rankings, records */
+    ol.power { margin: 0; padding: 2px 14px 2px 36px; background: var(--surface); border: 1px solid var(--border);
+               border-radius: var(--radius); box-shadow: var(--shadow); }
+    ol.power li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+    ol.power li:last-child { border-bottom: 0; }
+    ol.power .standing { display: block; }
+    .gap { font-weight: 650; }
+    .gap.up { color: var(--good); }
+    .gap.down { color: var(--bad); }
+    dl.records { margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+                 box-shadow: var(--shadow); padding: 2px 14px; }
+    dl.records div { padding: 8px 0; border-bottom: 1px solid var(--border); }
+    dl.records div:last-child { border-bottom: 0; }
+    dl.records dt { font-size: 12px; color: var(--muted); }
+    dl.records dd { margin: 0; }
+    .recap > summary { font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em;
+                       color: var(--muted); margin: 18px 0 8px; cursor: pointer; }
+    .recap:first-child > summary { margin-top: 4px; }
+    .recap-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+                  box-shadow: var(--shadow); padding: 2px 14px; }
+    .recap-write-up { margin: 0; padding: 12px 0; line-height: 1.45; border-bottom: 1px solid var(--border); }
+    .recap-card dl.records { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0; }
+    .recap-actions { display: flex; align-items: center; gap: 8px; padding: 10px 0;
+                     border-top: 1px solid var(--border); }
+
+    /* trades */
+    #ideas { margin-top: 12px; }
+    #ideas .idea:first-child { margin-top: 0; }
+    .idea { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+            box-shadow: var(--shadow); padding: 12px 14px; margin-top: 10px; }
+    .idea-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+    .idea-head strong { font-size: 14px; }
+    .swap { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 13px; }
+    .swap .k { color: var(--muted); font-size: 12px; font-weight: 650; padding-top: 1px; }
+    .gains { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+    .badge { font-size: 12px; font-weight: 650; border-radius: 999px; padding: 2px 9px; }
+    .badge.good { background: var(--good-soft); color: var(--good); }
+    .badge.bad { background: var(--bad-soft); color: var(--bad); }
+    .notice { display: flex; align-items: flex-start; gap: 8px; padding: 8px 14px; font-size: 13px;
+              background: var(--accent-soft); border-bottom: 1px solid var(--border); }
+    .notice p { flex: 1; margin: 0; }
+    .notice a { color: var(--accent); }
+    .notice button.link { color: var(--muted); font-size: 16px; line-height: 1; }
+    #plan-status:not(:empty) { margin-top: 6px; }  /* empty: no gap under "Paid until …" */
+    .note { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--muted); }
+
+    #error:empty { display: none; }
+    #error { margin: 0 14px 10px; padding: 8px 10px; border-radius: 8px; background: var(--bad-soft); }
+  </style>
+  <link rel="stylesheet" href="web.css">
+</head>
+<body>
+  <header>
+    <img class="logo" src="icons/icon-128.png" srcset="icons/icon-128.png 1x, icons/icon-256.png 2x" alt="">
+    <div class="title">
+      <h1>WaiverWire</h1>
+      <div id="signed-out-head" class="who">Not signed in</div>
+      <div id="signed-in-head" class="who hidden"><span id="email"></span></div>
+    </div>
+    <button id="sign-out" type="button" class="small">Sign out</button>
+  </header>
+  <p id="web-msg" class="note web-msg hidden" role="status"></p>
+  <div id="install-tip" class="card web-tip hidden">
+    <p id="install-text"></p>
+    <div class="row">
+      <button id="install-go" type="button" class="primary small hidden">Install</button>
+      <button id="install-close" type="button" class="small">Got it</button>
+    </div>
+  </div>
+  <div id="who-card" class="card web-who hidden">
+    <p id="who-text"></p>
+    <select id="who-pick" aria-label="Your name"></select>
+    <div class="row">
+      <button id="who-save" type="button" class="cta small">Save</button>
+      <button id="who-cancel" type="button" class="small hidden">Cancel</button>
+    </div>
+    <p id="who-hint" class="meta">Don't see your name? It appears once your league's new season is drafted and
+      synced on ESPN.</p>
+  </div>
+  <!-- news for everyone, set on the server (scripts/notice.py); none set: hidden -->
+  <div id="notice" class="notice hidden" role="status">
+    <p><span id="notice-text"></span> <a id="notice-link" target="_blank" rel="noopener" hidden>Learn more</a></p>
+    <button id="notice-close" type="button" class="link" aria-label="Dismiss" title="Dismiss">×</button>
+  </div>
+  <div id="league-bar" class="team-bar hidden">
+    <label for="league-pick">League</label>
+    <select id="league-pick"></select>
+  </div>
+  <div id="join-bar" class="card join-bar hidden">
+    <p id="join-text">You're not in this league yet.</p>
+    <button id="join" type="button" class="cta">Join</button>
+  </div>
+  <div id="team-bar" class="team-bar hidden">
+    <label for="my-team">My team</label>
+    <select id="my-team"></select>
+  </div>
+  <p id="history-note" class="note hidden" role="status"></p>
+
+  <div id="signed-out">
+    <div class="card">
+      <h1>Welcome</h1>
+      <p>Sign in or create an account.</p>
+      <button id="sign-in-google" type="button" class="primary">Continue with Google</button>
+      <p class="meta" style="margin-top:10px"><button id="sign-in" type="button" class="link">Sign in with email</button></p>
+    </div>
+  </div>
+
+  <div id="signed-in" class="hidden" style="flex:1;display:flex;flex-direction:column;min-height:0">
+    <div role="tablist" aria-label="Sections">
+      <button role="tab" id="tab-chat" aria-controls="chat-panel" aria-selected="true">Chat</button>
+      <button role="tab" id="tab-trades" aria-controls="trades-panel" aria-selected="false" tabindex="-1">Trades</button>
+      <button role="tab" id="tab-facts" aria-controls="facts-panel" aria-selected="false" tabindex="-1">League</button>
+      <button role="tab" id="tab-sync" aria-controls="sync-panel" aria-selected="false" tabindex="-1">Sync</button>
+    </div>
+
+    <section role="tabpanel" id="chat-panel" aria-labelledby="tab-chat">
+      <div class="chat-bar"><button id="new-chat" type="button" class="small icon" aria-label="New chat"
+        title="New chat"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none"
+        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M11 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/>
+        <path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L12 14.8l-3.6.9.9-3.6Z"/></svg></button></div>
+      <div id="messages" aria-live="polite">
+        <div class="empty" id="chat-empty">
+          <strong>Ask about your league</strong>
+          Records, rivals, drafts, trades, start/sit.
+          <div class="chips">
+            <button type="button" class="chip">Who is the unluckiest owner?</button>
+            <button type="button" class="chip">Who has choked the most in the playoffs?</button>
+            <button type="button" class="chip">What was the best draft pick ever?</button>
+          </div>
+        </div>
+      </div>
+      <form class="composer" id="ask-form">
+        <textarea id="question" rows="1" maxlength="200" placeholder="Ask a question…" aria-label="Question"></textarea>
+        <button id="ask" type="submit" class="primary">Ask</button>
+      </form>
+    </section>
+
+    <section role="tabpanel" id="facts-panel" aria-labelledby="tab-facts" class="hidden">
+      <!-- season recap (write-up and awards): moved to the top (open) for the season that just ended, else to the bottom (closed) -->
+      <details id="recap-section" class="recap" hidden>
+        <summary id="recap-title">Season recap</summary>
+        <div class="recap-card">
+          <p id="recap-write-up" class="recap-write-up" hidden></p>
+          <dl id="recap" class="records"></dl>
+          <div class="recap-actions">
+            <button id="copy-recap" type="button" class="small">Copy recap</button>
+            <span id="recap-status" class="meta"></span>
+          </div>
+        </div>
+      </details>
+      <h2 id="facts-week">This week</h2>
+      <ul id="facts" class="facts"></ul>
+      <h2 id="power-title">Power rankings</h2>
+      <ol id="power" class="power"></ol>
+      <p id="power-key" class="meta" hidden style="margin:6px 0 0">▲ better than their record shows · ▼ worse</p>
+      <h2>Records</h2>
+      <dl id="records" class="records"></dl>
+    </section>
+
+    <section role="tabpanel" id="trades-panel" aria-labelledby="tab-trades" class="hidden">
+      <div class="card">
+        <label for="want">Looking for</label>
+        <select id="want">
+          <option value="">Any position</option>
+          <option value="QB">QB</option>
+          <option value="RB">RB</option>
+          <option value="WR">WR</option>
+          <option value="TE">TE</option>
+        </select>
+        <p class="meta" id="trades-about" style="margin-top:8px"></p>
+      </div>
+      <h2>Strong and weak spots</h2>
+      <div id="strengths"></div>
+      <h2>Trade ideas</h2>
+      <p class="meta">Trades that improve both teams' lineups. Have a trade in mind? Ask in Chat, like "Should I
+        trade Bijan for Puka?"</p>
+      <div id="ideas" aria-live="polite"></div>
+    </section>
+
+    <section role="tabpanel" id="sync-panel" aria-labelledby="tab-sync" class="hidden">
+      <div id="me-section" class="hidden">
+        <h2>You</h2>
+        <div class="card">
+          <p><span id="me-line"></span> · <button id="me-change" type="button" class="link">Change</button></p>
+        </div>
+      </div>
+      <h2>Invite league mates</h2>
+      <div class="card">
+        <p class="meta" style="margin:0 0 10px">A link for anyone in your league to join.</p>
+        <button id="invite-make" type="button" class="primary small">Create invite link</button>
+        <div id="invite-result" class="hidden">
+          <input id="invite-url" readonly aria-label="Invite link">
+          <div class="row">
+            <button id="invite-share" type="button" class="primary small hidden">Share</button>
+            <button id="invite-copy" type="button" class="small">Copy</button>
+          </div>
+          <p id="invite-about" class="meta"></p>
+        </div>
+      </div>
+      <div class="card">
+        <label for="league">ESPN league ID</label>
+        <input id="league" inputmode="numeric" autocomplete="off" placeholder="Open your league on ESPN">
+      </div>
+      <h2>Status</h2>
+      <div class="card">
+        <p id="last-sync"></p>
+        <p id="desktop-note" class="meta" style="margin-top:6px"></p>
+        <div class="row">
+          <button id="refresh" type="button" class="primary">Refresh players</button>
+          <button id="sync" type="button">Full sync</button>
+        </div>
+        <p id="sync-status" class="status" role="status" aria-live="polite"></p>
+      </div>
+      <div id="plan-section" class="hidden">
+        <h2>Plan</h2>
+        <div class="card">
+          <p id="plan-text" style="margin:0"></p>
+          <div class="row" id="plan-actions">
+            <button id="upgrade" type="button" class="primary small hidden">Upgrade</button>
+            <button id="manage" type="button" class="small hidden">Manage</button>
+          </div>
+          <p id="plan-status" class="meta" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+      <h2>Fix a season</h2>
+      <div class="card">
+        <label for="resync-year">Season</label>
+        <div class="row">
+          <select id="resync-year"><option value="">Sync first</option></select>
+          <button id="resync" type="button" disabled>Re-sync season</button>
+        </div>
+        <p class="meta" style="margin-top:4px">Reloads one season if it looks wrong.</p>
+      </div>
+      <h2>Your leagues</h2>
+      <div class="card">
+        <div class="row" style="margin-top:0">
+          <button id="leave" type="button" class="small">Leave this league</button>
+        </div>
+        <div id="leave-confirm" class="note hidden" style="margin-top:8px">
+          <p id="leave-text"></p>
+          <div class="row" style="margin-top:8px">
+            <button id="leave-yes" type="button" class="small danger">Leave</button>
+            <button id="leave-no" type="button" class="small">Cancel</button>
+          </div>
+        </div>
+      </div>
+      <h2>Account</h2>
+      <div class="card">
+        <p class="meta" style="margin:0 0 10px">Questions, bugs or ideas? Email
+          <a href="mailto:waiverwire.app@gmail.com" target="_blank" rel="noopener">waiverwire.app@gmail.com</a></p>
+        <button id="delete-account" type="button" class="link danger-text">Delete my account</button>
+        <div id="delete-confirm" class="note hidden" style="margin-top:8px">
+          <p>Delete your account? Your sign-in, league memberships and history go now, and leagues only you are
+            in are deleted. This can't be undone.</p>
+          <div class="row" style="margin-top:8px">
+            <button id="delete-yes" type="button" class="small danger">Delete my account</button>
+            <button id="delete-no" type="button" class="small">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <p id="error" class="status error" role="alert"></p>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
