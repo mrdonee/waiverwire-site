@@ -1,6 +1,6 @@
 // Side panel UI. All work happens in background.js; this only sends messages and shows results.
 // Everything from the server is put on the page with textContent only, never as HTML.
-import {DEFAULT_LEAGUE, EMAIL_SIGN_IN, GOOGLE_SIGN_IN} from "./config.js";
+import {DEFAULT_LEAGUE, EMAIL_SIGN_IN, GOOGLE_SIGN_IN, WEB_APP_URL} from "./config.js";
 import {leagueFromUrl} from "./league_url.js";
 
 const $ = (id) => document.getElementById(id);
@@ -626,6 +626,8 @@ function clearLeagueView() {
   }
   $("recap-section").hidden = true;
   recapShown = null;
+  $("invite-result").classList.add("hidden");  // a link is for one league
+  $("invite-url").value = "";
   tradesShown = null;
   for (const id of ["trades-about", "error", "last-sync"]) $(id).textContent = "";
   $("join-bar").classList.add("hidden");
@@ -752,8 +754,42 @@ $("notice-close").addEventListener("click", async () => {
 // The Sync tab's actions: off while a sync runs, and for a league this account isn't in (Join first).
 function applyControls() {
   $("sync").disabled = $("refresh").disabled = syncing || notMember;
-  $("leave").disabled = notMember;
+  $("leave").disabled = $("invite-make").disabled = notMember;
 }
+
+// ---- invite links: league mates join with the link and use WaiverWire on their phone (the web app) ----
+$("invite-make").addEventListener("click", async () => {
+  showError();
+  let id;
+  try { id = league(); } catch (e) { return showError(e); }
+  $("invite-make").disabled = true;
+  try {
+    const r = await send("invite", {league: id});
+    $("invite-url").value = `${WEB_APP_URL}?invite=${encodeURIComponent(r.token)}`;
+    $("invite-about").textContent = `Works until ${day(r.expires)}, for up to ${r.uses} people.`;
+    $("invite-result").classList.remove("hidden");
+    $("invite-share").classList.toggle("hidden", !navigator.share);
+  } catch (e) {
+    showError(e);
+  } finally {
+    $("invite-make").disabled = notMember;
+  }
+});
+
+$("invite-share").addEventListener("click", () => {
+  navigator.share({title: "WaiverWire", text: "Join our league on WaiverWire:", url: $("invite-url").value})
+    .catch(() => {});  // closed the share sheet
+});
+
+$("invite-copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("invite-url").value);
+    $("invite-copy").textContent = "Copied";
+    setTimeout(() => { $("invite-copy").textContent = "Copy"; }, 2000);
+  } catch {
+    $("invite-url").select();
+  }
+});
 
 $("join").addEventListener("click", async () => {
   const action = $("join").dataset.action;

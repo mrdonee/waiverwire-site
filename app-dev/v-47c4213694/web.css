@@ -36,3 +36,7 @@ body.must-pick #signed-in, body.must-pick #team-bar, body.must-pick #history-not
 /* two of them in a row: one gap between, not two */
 .web-msg:not(.hidden) + .web-tip:not(.hidden), .web-msg:not(.hidden) + .web-who,
 .web-tip:not(.hidden) + .web-who { margin-top: 0; }
+/* signed in, the league's status not in yet: a loading line instead of the tabs */
+#web-loading { display: none; }
+body.loading-league #web-loading { display: block; }
+body.loading-league #signed-in, body.loading-league #team-bar { display: none !important; }
