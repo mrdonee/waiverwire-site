@@ -1,0 +1,363 @@
+// The phone web app: the extension's panel (panel.js, unchanged) on a web page, behind shim.js, plus what only
+// the web has: invite links, "Which one are you?", and an install tip. ESPN syncing stays in the extension.
+import {callApi} from "./api.js";
+import {finishSignIn, signIn, signOut, whoAmI} from "./auth.js";
+import {APP_URL} from "./config.js";
+import {installChrome} from "./shim.js";
+import {store} from "./store.js";
+
+const $ = (id) => document.getElementById(id);
+const DESKTOP = "Syncing runs in the WaiverWire Chrome extension on a computer. Anyone in the league can sync, " +
+  "and everyone sees it here.";
+const NO_LEAGUE = "Ask a league mate for an invite link to get started.";
+
+function err(message, code) {
+  const e = new Error(message);
+  if (code) e.code = code;
+  return e;
+}
+
+// ---- messages from panel.js (background.js's on the extension) ----
+
+function forgetAccountHere() {
+  for (const k of store.keys()) store.remove(k);  // tokens, league, chats, my team, dismissed notice
+}
+
+function isStripePage(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && ["checkout.stripe.com", "billing.stripe.com"].includes(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+// Stripe's page in a new tab (opened right away, while the tap still counts, so it isn't blocked as a popup);
+// if the browser won't open one, this page goes there instead.
+function openStripe(path, league) {
+  const tab = window.open("", "_blank");
+  return callApi("POST", path, {league: Number(league)}).then(({url}) => {
+    if (!isStripePage(url)) throw new Error("the payment page didn't open; try again later");
+    if (tab) tab.location.href = url;
+    else location.assign(url);
+    return {};
+  }, (e) => {
+    tab?.close();
+    throw e;
+  });
+}
+
+const handlers = {
+  "sign-in": (msg) => signIn(msg.provider),
+  "sign-out": async () => {
+    await signOut();
+    forgetAccountHere();
+  },
+  "delete-account": async () => {
+    const r = await callApi("POST", "/ext/sync", {step: "delete_account"});
+    await signOut();
+    forgetAccountHere();
+    return r;
+  },
+  "who": () => whoAmI(),
+  "panel-opened": () => ({ok: true}),
+  "sync": () => { throw err(DESKTOP); },
+  "resync": () => { throw err(DESKTOP); },
+  "refresh": () => { throw err(DESKTOP); },
+  "join": () => {
+    throw err("To join from your phone, ask a league mate for an invite link. Or join with the WaiverWire " +
+              "Chrome extension on a computer.");
+  },
+  "leave": async (msg) => {
+    const r = await callApi("POST", "/ext/sync", {league: Number(msg.league), step: "leave"});
+    if (store.get("league") === String(msg.league)) store.remove("league");
+    return r;
+  },
+  "my-leagues": () => callApi("GET", "/ext/leagues?mine=1"),
+  "ask": (msg) => callApi("POST", "/ext/ask", {question: msg.question, league: Number(msg.league),
+                                              history: Array.isArray(msg.history) ? msg.history.slice(-3) : [],
+                                              ...(msg.team ? {team: Number(msg.team)} : {})}),
+  "status": async (msg) => {
+    let r;
+    try {
+      r = await callApi("GET", `/ext/leagues?league=${encodeURIComponent(msg.league)}`);
+    } catch (e) {
+      hideMe();  // not a member of this one (or it can't be read): nothing to pick
+      showMeLine(null);
+      throw e;
+    }
+    showMe(String(msg.league), r.me).catch(() => {});
+    return r;
+  },
+  "checkout": (msg) => openStripe("/ext/billing/checkout", msg.league),
+  "manage": (msg) => openStripe("/ext/billing/manage", msg.league),
+  "funfacts": (msg) => callApi("GET", `/ext/funfacts?league=${encodeURIComponent(msg.league)}`),
+  "league": (msg) => callApi("GET", `/ext/league?league=${encodeURIComponent(msg.league)}`),
+  "trades": (msg) => callApi("GET", `/ext/trades?league=${encodeURIComponent(msg.league)}` +
+                                    (msg.team ? `&team=${encodeURIComponent(msg.team)}` : "") +
+                                    (msg.position ? `&position=${encodeURIComponent(msg.position)}` : "")),
+};
+
+// ---- the web's own notes (a line under the header) ----
+
+// A note goes away by itself after a few seconds; an error stays until it's tapped (or the next note).
+let sayTimer = null;
+function say(text, error = false) {
+  clearTimeout(sayTimer);
+  $("web-msg").textContent = text || "";
+  $("web-msg").classList.toggle("error", !!error);
+  $("web-msg").classList.toggle("hidden", !text);
+  $("web-msg").title = error ? "Tap to close" : "";
+  if (text && !error) sayTimer = setTimeout(() => say(), 4000);
+}
+
+// ---- "Which one are you?" ----
+// Required once per league before using it on the web: it keeps a member in the league each season while their
+// ESPN owner still has a team (members.check_owners on the server). Someone whose name isn't listed yet (joined
+// in the off-season) waits until the league's new season is drafted and synced. It's not "My team", which anyone
+// can switch to see another side. A member whose owner left the league sees a warning, with the picker in case
+// they switched ESPN accounts.
+
+let meLeague = null;  // the league the card is for
+let meNow = null;  // that league's status "me"
+
+function lock(on) {
+  document.body.classList.toggle("must-pick", on);
+}
+
+// The Account tab's "You are …" line, with Change.
+function showMeLine(me) {
+  $("me-section").classList.toggle("hidden", !me?.owner);
+  $("me-line").textContent = me?.owner ? `You are ${me.owner}` : "";
+}
+
+async function showMe(league, me, changing = false) {
+  if ($("league").value.trim() !== league || !me) return;
+  meLeague = league;
+  meNow = me;
+  showMeLine(me);
+  const card = $("who-card");
+  const required = !me.owner;
+  if (!required && !me.removal && !changing) {
+    lock(false);
+    card.classList.add("hidden");
+    return;
+  }
+  lock(required);
+  $("who-text").textContent = required
+    ? "Which one are you? Pick your name to use this league. It keeps you in it each season."
+    : changing ? "Which one are you?"
+    : `${me.owner} isn't in this league's latest season on ESPN, so you'll be removed on ` +
+      `${new Date(me.removal).toLocaleDateString([], {month: "short", day: "numeric"})}. ` +
+      "Switched ESPN accounts? Pick your name again.";
+  $("who-hint").classList.toggle("hidden", !required);
+  $("who-cancel").classList.toggle("hidden", !changing);
+  const select = $("who-pick");
+  select.textContent = "";
+  select.add(new Option("Loading names…", ""));
+  card.classList.remove("hidden");
+  if (changing) card.scrollIntoView({block: "nearest"});
+  const {teams = []} = await callApi("GET", `/ext/trades?league=${encodeURIComponent(league)}`);
+  if ($("league").value.trim() !== league) return;
+  const taken = new Set((me.taken || []).map(String));
+  select.textContent = "";
+  select.add(new Option(teams.length ? "Pick your name" : "No names yet", ""));
+  for (const t of teams) {
+    const o = new Option(taken.has(String(t.team_id)) ? `${t.owner} (taken)` : t.owner, String(t.team_id));
+    o.disabled = taken.has(String(t.team_id));  // another member picked it: first pick wins
+    select.add(o);
+  }
+  if (me.team && !taken.has(String(me.team))) select.value = String(me.team);
+}
+
+function hideMe() {
+  lock(false);
+  $("who-card").classList.add("hidden");
+}
+
+async function saveMe() {
+  const league = meLeague;
+  const team = $("who-pick").value;
+  if (!league || !team) return;
+  $("who-save").disabled = true;
+  try {
+    const r = await callApi("POST", "/ext/sync", {league: Number(league), step: "owner", team: Number(team)});
+    if (document.body.classList.contains("must-pick")) {  // the first pick: load the league from the top
+      location.reload();
+      return;
+    }
+    hideMe();
+    meNow = {...meNow, ...r};
+    showMeLine(meNow);
+    say(`Thanks, ${r.owner || "you're set"}.`);
+    if (!$("my-team").value && [...$("my-team").options].some((o) => o.value === team)) {
+      $("my-team").value = team;  // a starting point for "My team"; it can still be switched
+      $("my-team").dispatchEvent(new Event("change"));
+    }
+  } catch (e) {
+    say(e.message, true);
+  } finally {
+    $("who-save").disabled = false;
+  }
+}
+
+// ---- invite links ----
+
+async function makeInvite() {
+  say();
+  let league;
+  try {
+    league = $("league").value.trim();
+    if (!league) throw new Error("Open a league first.");
+    $("invite-make").disabled = true;
+    const r = await callApi("POST", "/ext/sync", {league: Number(league), step: "invite"});
+    const url = `${APP_URL}?invite=${encodeURIComponent(r.token)}`;
+    const until = new Date(r.expires * 1000).toLocaleDateString([], {month: "short", day: "numeric"});
+    $("invite-url").value = url;
+    $("invite-about").textContent = `Works until ${until}, for up to ${r.uses} people. Post it in your league's ` +
+      "group chat.";
+    $("invite-result").classList.remove("hidden");
+    $("invite-share").classList.toggle("hidden", !navigator.share);
+  } catch (e) {
+    say(e.message, true);
+  } finally {
+    $("invite-make").disabled = false;
+  }
+}
+
+async function shareInvite() {
+  try {
+    await navigator.share({title: "WaiverWire", text: "Join our league on WaiverWire:", url: $("invite-url").value});
+  } catch { /* closed the share sheet */ }
+}
+
+async function copyInvite() {
+  try {
+    await navigator.clipboard.writeText($("invite-url").value);
+    $("invite-copy").textContent = "Copied";
+    setTimeout(() => { $("invite-copy").textContent = "Copy"; }, 2000);
+  } catch {
+    $("invite-url").select();
+  }
+}
+
+// An invite link opened: remember it (through sign-in, which leaves the page), then join once signed in.
+async function acceptInvite() {
+  const token = store.get("invite");
+  if (!token) return;
+  if (!(await whoAmI())) {
+    say("Sign in to join the league you were invited to.");
+    return;
+  }
+  store.remove("invite");
+  try {
+    const r = await callApi("POST", "/ext/sync", {step: "join", invite: token});
+    store.set("league", String(r.league));
+    say(`You're in ${r.name || "the league"}.`);
+  } catch (e) {
+    say(e.message, true);
+  }
+}
+
+// ---- install tip: on every visit in a phone's browser, never in the installed app ----
+// The installed app (opened from its home-screen icon) is detectable; whether Safari's user already added one
+// isn't (iPhone keeps them apart), so the browser keeps showing it. "Not now" hides it until the next visit.
+
+let installEvent = null;
+window.addEventListener("beforeinstallprompt", (e) => {  // Android Chrome: our own Install button
+  e.preventDefault();
+  installEvent = e;
+  showInstallTip();
+});
+
+let tipClosed = false;  // this visit only
+
+function showInstallTip() {
+  const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  if (installed || tipClosed) return;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);  // iPads report a Mac
+  if (!ios && !installEvent) return;
+  $("install-steps").classList.toggle("hidden", !ios);  // iPhone: by hand, step by step; Android: Install
+  $("install-go").classList.toggle("hidden", !installEvent);
+  $("install-tip").classList.remove("hidden");
+}
+
+function closeInstallTip() {
+  tipClosed = true;
+  $("install-tip").classList.add("hidden");
+}
+
+// ---- updates: coming back on screen, reload if a newer version has been published ----
+// The page names its code folder (v-<hash>, web/build.py); a fresh copy of the page naming another one means an
+// update. Checked at most every 10 minutes, as the app reappears, so nobody is interrupted mid-question.
+const RUNNING = new URL(import.meta.url).pathname.split("/").at(-2);
+const UPDATE_CHECK_MS = 10 * 60_000;
+let updateChecked = Date.now();
+
+async function checkForUpdate() {
+  if (!RUNNING?.startsWith("v-") || Date.now() - updateChecked < UPDATE_CHECK_MS) return;
+  updateChecked = Date.now();
+  try {
+    const resp = await fetch(new URL(APP_URL).pathname, {cache: "no-store"});
+    const latest = (await resp.text()).match(/src="(v-[0-9a-f]+)\/app\.js"/)?.[1];
+    if (resp.ok && latest && latest !== RUNNING) location.reload();
+  } catch { /* offline: try next time */ }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") checkForUpdate();
+});
+
+// ---- the page: the panel's markup, adjusted for the web ----
+
+function adaptPage() {
+  $("tab-sync").textContent = "Account";
+  // No syncing here: the ESPN league ID, Refresh / Full sync and Fix a season stay hidden (panel.js still uses them).
+  $("league").closest(".card").classList.add("hidden");
+  $("refresh").closest(".row").classList.add("hidden");
+  const fix = $("resync-year").closest(".card");
+  fix.classList.add("hidden");
+  fix.previousElementSibling.classList.add("hidden");  // its heading
+  $("desktop-note").textContent = DESKTOP;
+  // The panel's "open your league's page on ESPN" doesn't apply on a phone.
+  new MutationObserver(() => {
+    if ($("join-text").textContent === "Open your league's page on ESPN.") $("join-text").textContent = NO_LEAGUE;
+  }).observe($("join-text"), {childList: true, characterData: true, subtree: true});
+  $("web-msg").addEventListener("click", () => say());
+  $("who-save").addEventListener("click", saveMe);
+  $("who-cancel").addEventListener("click", hideMe);
+  $("me-change").addEventListener("click", () => {
+    if (meLeague && meNow) showMe(meLeague, meNow, true).catch((e) => say(e.message, true));
+  });
+  $("invite-make").addEventListener("click", makeInvite);
+  $("invite-share").addEventListener("click", shareInvite);
+  $("invite-copy").addEventListener("click", copyInvite);
+  $("install-go").addEventListener("click", async () => {
+    installEvent?.prompt();
+    closeInstallTip();
+  });
+  $("install-close").addEventListener("click", closeInstallTip);
+  $("sign-out").addEventListener("click", () => {
+    hideMe();
+    say();
+  });
+}
+
+(async () => {
+  adaptPage();
+  installChrome(handlers);
+  const invite = new URL(location.href).searchParams.get("invite");
+  if (invite) {
+    store.set("invite", invite);
+    history.replaceState(null, "", new URL(APP_URL).pathname);
+  }
+  try {
+    await finishSignIn();
+  } catch (e) {
+    say(e.message, true);
+  }
+  await acceptInvite();
+  await import("./panel.js");
+  showInstallTip();
+})();
