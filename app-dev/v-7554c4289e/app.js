@@ -214,8 +214,7 @@ async function makeInvite() {
     const url = `${APP_URL}?invite=${encodeURIComponent(r.token)}`;
     const until = new Date(r.expires * 1000).toLocaleDateString([], {month: "short", day: "numeric"});
     $("invite-url").value = url;
-    $("invite-about").textContent = `Works until ${until}, for up to ${r.uses} people. Post it in your league's ` +
-      "group chat.";
+    $("invite-about").textContent = `Works until ${until}, for up to ${r.uses} people.`;
     $("invite-result").classList.remove("hidden");
     $("invite-share").classList.toggle("hidden", !navigator.share);
   } catch (e) {
@@ -287,6 +286,27 @@ function closeInstallTip() {
   tipClosed = true;
   $("install-tip").classList.add("hidden");
 }
+
+// ---- updates: coming back on screen, reload if a newer version has been published ----
+// The page names its code folder (v-<hash>, web/build.py); a fresh copy of the page naming another one means an
+// update. Checked at most every 10 minutes, as the app reappears, so nobody is interrupted mid-question.
+const RUNNING = new URL(import.meta.url).pathname.split("/").at(-2);
+const UPDATE_CHECK_MS = 10 * 60_000;
+let updateChecked = Date.now();
+
+async function checkForUpdate() {
+  if (!RUNNING?.startsWith("v-") || Date.now() - updateChecked < UPDATE_CHECK_MS) return;
+  updateChecked = Date.now();
+  try {
+    const resp = await fetch(new URL(APP_URL).pathname, {cache: "no-store"});
+    const latest = (await resp.text()).match(/src="(v-[0-9a-f]+)\/app\.js"/)?.[1];
+    if (resp.ok && latest && latest !== RUNNING) location.reload();
+  } catch { /* offline: try next time */ }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") checkForUpdate();
+});
 
 // ---- the page: the panel's markup, adjusted for the web ----
 
