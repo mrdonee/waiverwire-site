@@ -100,10 +100,15 @@ const handlers = {
 
 // ---- the web's own notes (a line under the header) ----
 
+// A note goes away by itself after a few seconds; an error stays until it's tapped (or the next note).
+let sayTimer = null;
 function say(text, error = false) {
+  clearTimeout(sayTimer);
   $("web-msg").textContent = text || "";
   $("web-msg").classList.toggle("error", !!error);
   $("web-msg").classList.toggle("hidden", !text);
+  $("web-msg").title = error ? "Tap to close" : "";
+  if (text && !error) sayTimer = setTimeout(() => say(), 4000);
 }
 
 // ---- "Which one are you?" ----
@@ -283,6 +288,27 @@ function closeInstallTip() {
   $("install-tip").classList.add("hidden");
 }
 
+// ---- updates: coming back on screen, reload if a newer version has been published ----
+// The page names its code folder (v-<hash>, web/build.py); a fresh copy of the page naming another one means an
+// update. Checked at most every 10 minutes, as the app reappears, so nobody is interrupted mid-question.
+const RUNNING = new URL(import.meta.url).pathname.split("/").at(-2);
+const UPDATE_CHECK_MS = 10 * 60_000;
+let updateChecked = Date.now();
+
+async function checkForUpdate() {
+  if (!RUNNING?.startsWith("v-") || Date.now() - updateChecked < UPDATE_CHECK_MS) return;
+  updateChecked = Date.now();
+  try {
+    const resp = await fetch(new URL(APP_URL).pathname, {cache: "no-store"});
+    const latest = (await resp.text()).match(/src="(v-[0-9a-f]+)\/app\.js"/)?.[1];
+    if (resp.ok && latest && latest !== RUNNING) location.reload();
+  } catch { /* offline: try next time */ }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") checkForUpdate();
+});
+
 // ---- the page: the panel's markup, adjusted for the web ----
 
 function adaptPage() {
@@ -298,6 +324,7 @@ function adaptPage() {
   new MutationObserver(() => {
     if ($("join-text").textContent === "Open your league's page on ESPN.") $("join-text").textContent = NO_LEAGUE;
   }).observe($("join-text"), {childList: true, characterData: true, subtree: true});
+  $("web-msg").addEventListener("click", () => say());
   $("who-save").addEventListener("click", saveMe);
   $("who-cancel").addEventListener("click", hideMe);
   $("me-change").addEventListener("click", () => {
