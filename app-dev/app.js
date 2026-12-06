@@ -265,18 +265,16 @@ window.addEventListener("beforeinstallprompt", (e) => {  // Android Chrome: our 
 
 function showInstallTip() {
   const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
-  if (installed || store.get("installTipDone")) return;
+  if (installed || store.get("installTipSeen")) return;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   if (!ios && !installEvent) return;
-  $("install-text").textContent = ios
-    ? "Add WaiverWire to your Home Screen: tap Share, then Add to Home Screen."
-    : "Add WaiverWire to your home screen.";
+  $("install-steps").classList.toggle("hidden", !ios);  // iPhone: by hand, step by step; Android: Install
   $("install-go").classList.toggle("hidden", !installEvent);
   $("install-tip").classList.remove("hidden");
 }
 
 function closeInstallTip() {
-  store.set("installTipDone", true);
+  store.set("installTipSeen", true);
   $("install-tip").classList.add("hidden");
 }
 
