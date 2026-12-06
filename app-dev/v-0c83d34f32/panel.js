@@ -1,0 +1,964 @@
+// Side panel UI. All work happens in background.js; this only sends messages and shows results.
+// Everything from the server is put on the page with textContent only, never as HTML.
+import {DEFAULT_LEAGUE, EMAIL_SIGN_IN, GOOGLE_SIGN_IN} from "./config.js";
+import {leagueFromUrl} from "./league_url.js";
+
+const $ = (id) => document.getElementById(id);
+const CHAT_KEEP = 30;  // questions kept in the chat history (this browser only)
+const FOLLOW_UP_TURNS = 3;  // earlier turns sent with each question, for follow-ups (server cap: 3)
+
+async function send(type, extra = {}) {
+  const reply = await chrome.runtime.sendMessage({type, ...extra});
+  if (!reply?.ok) {
+    const err = new Error(reply?.error || "something went wrong");
+    err.code = reply?.code;
+    err.details = reply?.details;  // "upgrade": the limit's numbers, for the Upgrade card
+    throw err;
+  }
+  return reply.result;
+}
+
+// "Dec 30" (or "Dec 30, 2027" in another year), from epoch seconds or a "2027-12-30" day.
+function day(value) {
+  const d = typeof value === "number" ? new Date(value * 1000) : new Date(`${value}T12:00:00Z`);
+  const opts = {month: "short", day: "numeric", timeZone: typeof value === "number" ? undefined : "UTC"};
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+  return d.toLocaleDateString([], opts);
+}
+
+// The prompt card at the top: what to do next, with one button, for the states that stop everything else.
+// code -> [text (or a function of the error), button label, action]; no label: just the text
+const PROMPTS = {
+  no_league: ["Open your league's page on ESPN.", "", ""],
+  not_synced: ["This league isn't in WaiverWire yet.", "Add league", "add"],
+  join_required: ["You're not in this league yet.", "Join", "join"],
+  // A free league's questions are used up (the numbers come from the server, so changing a limit needs no update)
+  upgrade: [(e) => {
+    const d = e?.details || {};
+    return `This league has used its ${d.limit ?? ""} questions. More on ${d.retry_at ? day(d.retry_at) : "a later day"}`
+      + (d.paid_limit ? `, or get ${d.paid_limit} every 30 days.` : ".");
+  }, "Upgrade", "upgrade"],
+};  // (a member's once-a-season proof, "reprove", never gets here: sync.js redoes it quietly with the ESPN login)
+
+let myLeagues = null;  // this account's leagues, null until /ext/leagues?mine answers
+
+function showPrompt(code, e) {
+  // "Open your league's page" waits until the account's leagues are known: with any, loadLeagues opens one.
+  if (code === "no_league" && myLeagues === null) code = undefined;
+  const p = PROMPTS[code];
+  $("join-bar").classList.toggle("hidden", !p);
+  if (!p) return;
+  const adding = code === "not_synced" && syncing;  // the first sync is running: say so, no second button
+  const text = typeof p[0] === "function" ? p[0](e) : p[0];
+  $("join-text").textContent = adding ? "Adding this league… The Sync tab shows how long it'll take." : text;
+  $("join").textContent = p[1];
+  $("join").dataset.action = p[2];
+  $("join").classList.toggle("hidden", adding || !p[1]);
+}
+
+function showError(e) {
+  // A state with a next step (no league, not added yet, not a member) gets the prompt card, not a raw message.
+  showPrompt(e?.code, e);
+  $("error").dataset.code = e?.code || "";  // loadTeams clears the prompt once the league is readable
+  $("error").textContent = e && !PROMPTS[e.code] ? e.message || String(e) : "";
+}
+
+function league() {
+  const v = $("league").value.trim();
+  if (!/^\d{1,12}$/.test(v)) {
+    const err = new Error("Open your league on fantasy.espn.com, or enter its league ID (Sync tab).");
+    err.code = "no_league";
+    throw err;
+  }
+  return v;
+}
+
+function ago(ms) {
+  if (!ms) return "never";
+  const min = Math.round((Date.now() - ms) / 60000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  return h < 48 ? `${h} hour${h === 1 ? "" : "s"} ago` : new Date(ms).toLocaleString();
+}
+
+// ---- tabs (arrow keys move between them) ----
+const TABS = ["tab-chat", "tab-trades", "tab-facts", "tab-sync"];
+
+function selectTab(id, focus = false) {
+  for (const t of TABS) {
+    const on = t === id;
+    const tab = $(t);
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+    $(tab.getAttribute("aria-controls")).classList.toggle("hidden", !on);
+    if (on && focus) tab.focus();
+  }
+  if (id === "tab-facts") showFacts().catch(showError);
+  if (id === "tab-trades") showTrades().catch(showError);
+  if (id === "tab-sync") recheckPlan();
+}
+
+for (const t of TABS) {
+  $(t).addEventListener("click", () => selectTab(t));
+  $(t).addEventListener("keydown", (e) => {
+    const i = TABS.indexOf(t);
+    if (e.key === "ArrowRight") selectTab(TABS[(i + 1) % TABS.length], true);
+    else if (e.key === "ArrowLeft") selectTab(TABS[(i + TABS.length - 1) % TABS.length], true);
+    else return;
+    e.preventDefault();
+  });
+}
+
+// ---- sign-in ----
+async function render() {
+  const me = await send("who");
+  for (const id of ["signed-out", "signed-out-head"]) $(id).classList.toggle("hidden", !!me);
+  for (const id of ["signed-in", "signed-in-head", "sign-out", "team-bar"]) $(id).classList.toggle("hidden", !me);
+  if (!me) for (const id of ["league-bar", "join-bar", "history-note"]) $(id).classList.add("hidden");
+  if (me) {
+    $("email").textContent = me.email || "(unknown)";
+    send("panel-opened").catch(() => {});  // background decides: full sync, player refresh, or nothing
+    loadTeams().catch((e) => { if (e.code) showError(e); });
+    loadLeagues().catch(() => {});
+    loadSeasons().catch(() => {});
+  }
+}
+
+for (const [id, provider] of [["sign-in-google", "Google"], ["sign-in", null]]) {
+  $(id).addEventListener("click", async () => {
+    showError();
+    // Sign-out emptied the league: take it from the tab again (e.g. you're on your league's page), then load.
+    try { await send("sign-in", {provider}); await takeTabLeague().catch(() => {}); await render(); }
+    catch (e) { showError(e); }
+  });
+}
+// A stage without Google sign-in (stack output GoogleSignIn) shows only the email sign-in, as the main button.
+if (!GOOGLE_SIGN_IN) {
+  $("sign-in-google").classList.add("hidden");
+  $("sign-in").className = "primary";
+  $("sign-in").textContent = "Sign in";
+}
+// Prod: Google only (no email accounts can sign in there).
+if (!EMAIL_SIGN_IN) $("sign-in").parentElement.classList.add("hidden");
+
+$("sign-out").addEventListener("click", async () => {
+  showError();
+  try { await send("sign-out"); resetPanel(); await render(); } catch (e) { showError(e); }
+});
+
+// Delete my account, after a confirm step in the panel. Then it's signed out, like sign-out.
+$("delete-account").addEventListener("click", () => $("delete-confirm").classList.remove("hidden"));
+$("delete-no").addEventListener("click", () => $("delete-confirm").classList.add("hidden"));
+$("delete-yes").addEventListener("click", async () => {
+  showError();
+  $("delete-yes").disabled = true;
+  try {
+    await send("delete-account");
+    $("delete-confirm").classList.add("hidden");
+    resetPanel();
+    await render();
+  } catch (e) {
+    showError(e);
+  } finally {
+    $("delete-yes").disabled = false;
+  }
+});
+
+// After sign-out: nothing of the previous account stays on screen (its stored settings are gone too: background.js).
+function resetPanel() {
+  syncing = false;
+  myLeagues = null;
+  clearLeagueView();
+  $("league").value = "";
+  $("league-pick").textContent = "";
+  for (const id of ["sync-status", "last-sync"]) $(id).textContent = "";
+  $("league-bar").classList.add("hidden");
+  for (const el of [...$("messages").children]) if (el.id !== "chat-empty") el.remove();
+  $("chat-empty").classList.remove("hidden");
+}
+
+// ---- chat ----
+// cellClass(row, column) -> extra CSS class for a cell (e.g. "up" / "down"), or "".
+// Plain column headers: the query's names (luck_wins, nfl_week) say more about the internals than a reader needs.
+const LABELS = {nfl_week: "Week", year: "Season", first_week: "Week", owner: "Owner", opponent: "Opponent"};
+const label = (c) => LABELS[c] || (c.charAt(0).toUpperCase() + c.slice(1)).replaceAll("_", " ");
+
+function table(columns, rows, cellClass = () => "") {
+  const wrap = document.createElement("div");
+  wrap.className = "table-wrap";
+  const t = document.createElement("table");
+  const head = t.createTHead().insertRow();
+  for (const c of columns) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = label(c);
+    head.appendChild(th);
+  }
+  const body = t.createTBody();
+  for (const row of rows) {
+    const tr = body.insertRow();
+    row.forEach((v, i) => {
+      const td = tr.insertCell();
+      td.textContent = v === null ? "" : String(v);
+      const cls = cellClass(row, i);
+      if (cls) td.className = cls;
+    });
+  }
+  wrap.appendChild(t);
+  return wrap;
+}
+
+// Answers are plain text. If the model still wrote a markdown table (the rows are drawn as a real table below
+// it), drop the table lines, and drop ** bold markers.
+function plainAnswer(text) {
+  return String(text || "").split("\n").filter((l) => !/^\s*\|.*\|\s*$/.test(l)).join("\n")
+    .replace(/\*\*(.+?)\*\*/g, "$1").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+// The latest answer's question count. Near the end of a free league's questions it says how many are left and
+// until when, so the Upgrade link beside it comes before the limit is hit, not only after.
+const NEAR_LIMIT = 2;
+
+function quotaText(q) {
+  const left = Math.max(q.limit - q.used, 0);
+  if (!q.upgrade || left > NEAR_LIMIT) return `${q.used}/${q.limit} questions used`;
+  const until = q.window_ends ? ` until ${day(q.window_ends)}` : "";
+  return left ? `${left} question${left === 1 ? "" : "s"} left${until}` : `No questions left${until}`;
+}
+
+function addMessage(m) {
+  $("chat-empty").classList.add("hidden");
+  const q = document.createElement("div");
+  q.className = "q";
+  q.textContent = m.question;
+  const a = document.createElement("div");
+  a.className = "a";
+  const p = document.createElement("p");
+  p.textContent = m.error ? `Couldn't answer: ${m.error}` : plainAnswer(m.answer);
+  if (m.error) p.classList.add("error");
+  a.appendChild(p);
+  if (m.rows?.length > 1) a.appendChild(table(m.columns, m.rows));
+  if (m.note) {
+    const note = document.createElement("p");
+    note.className = "meta";
+    note.textContent = m.note;
+    a.appendChild(note);
+  }
+  if (m.quota) {  // only the latest answer shows the count: older ones would be out of date
+    for (const el of document.querySelectorAll(".quota-line")) el.hidden = true;
+    const meta = document.createElement("p");
+    meta.className = "meta quota-line";
+    meta.textContent = quotaText(m.quota);
+    if (m.quota.upgrade) {  // asked in a free league, with payments on; hidden once the league is paid (showPlan)
+      const up = document.createElement("span");
+      up.className = "upgrade-link";
+      up.hidden = !!plan?.paid;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "link";
+      button.textContent = "Upgrade";
+      button.addEventListener("click", () => upgrade());
+      up.append(" · ", button);
+      meta.append(up);
+    }
+    a.appendChild(meta);
+  }
+  $("messages").append(q, a);
+  a.scrollIntoView({block: "end"});
+  return a;
+}
+
+// Chat is kept per league: a person in many leagues gets a separate history for each.
+const chatKey = () => `chat:${$("league").value.trim()}`;
+
+async function loadChat() {
+  for (const el of [...$("messages").children]) if (el.id !== "chat-empty") el.remove();
+  $("chat-empty").classList.remove("hidden");
+  const key = chatKey();
+  const saved = (await chrome.storage.local.get([key, "chat"]));
+  for (const m of saved[key] || []) addMessage(m);
+}
+
+async function saveMessage(m) {
+  const key = chatKey();
+  const chat = (await chrome.storage.local.get(key))[key] || [];
+  await chrome.storage.local.set({[key]: [...chat, m].slice(-CHAT_KEEP)});
+}
+
+// The last few answered turns, sent along so follow-ups ("what about 2022?") work. The server keeps none.
+async function history() {
+  const chat = (await chrome.storage.local.get(chatKey()))[chatKey()] || [];
+  return chat.filter((m) => m.answer && !m.error)
+    .slice(-FOLLOW_UP_TURNS).map((m) => ({question: m.question, answer: m.answer, sql: m.sql || ""}));
+}
+
+$("new-chat").addEventListener("click", async () => {
+  await chrome.storage.local.remove(chatKey());
+  for (const el of [...$("messages").children]) if (el.id !== "chat-empty") el.remove();
+  $("chat-empty").classList.remove("hidden");
+  $("question").focus();
+});
+
+$("ask-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  showError();
+  const question = $("question").value.trim();
+  if (!question) return;
+  $("ask").disabled = true;
+  $("question").value = "";  // it's in the chat now; put back below only if asking fails
+  $("question").style.height = "";
+  const pending = addMessage({question, answer: "Thinking..."});
+  try {
+    const r = await send("ask", {question, league: league(), history: await history(), team: await myTeam()});
+    const m = {question, answer: r.answer, sql: r.sql, columns: r.columns, rows: r.rows?.slice(0, 50),
+               quota: r.quota, note: r.note};
+    pending.previousSibling.remove();
+    pending.remove();
+    addMessage(m);
+    await saveMessage(m);
+  } catch (err) {
+    pending.previousSibling.remove();
+    pending.remove();
+    addMessage({question, error: err.message});
+    if (err.code === "upgrade") showError(err);  // the card with the Upgrade button
+    if (!$("question").value) $("question").value = question;  // to retry without retyping
+  } finally {
+    $("ask").disabled = false;
+  }
+});
+
+$("question").addEventListener("keydown", (e) => {  // Enter asks; Shift+Enter makes a new line
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    $("ask-form").requestSubmit();
+  }
+});
+
+$("question").addEventListener("input", () => {  // grow with the text, up to the CSS max-height
+  const q = $("question");
+  q.style.height = "auto";
+  q.style.height = `${q.scrollHeight}px`;
+});
+
+for (const chip of document.querySelectorAll(".chip")) {  // starter questions
+  chip.addEventListener("click", () => {
+    $("question").value = chip.textContent;
+    $("ask-form").requestSubmit();
+  });
+}
+
+// ---- fun facts ----
+// Kept per league until a sync finishes or the league changes; facts only change when a week's games sync.
+const cache = {facts: new Map(), trades: new Map(), league: new Map()};
+let syncing = false;  // a sync or refresh is running (showSync)
+let notMember = false;  // the open league is in WaiverWire but this account isn't in it (loadSeasons)
+let historyLoading = false;  // past seasons are still loading (showHistory)
+
+function clearCache() {
+  cache.facts.clear();
+  cache.trades.clear();
+  cache.league.clear();
+}
+
+async function showFacts() {
+  const list = $("facts");
+  const key = league();
+  if (!cache.facts.has(key)) {
+    list.textContent = "";
+    cache.facts.set(key, await send("funfacts", {league: key}));
+  }
+  const r = cache.facts.get(key);
+  list.textContent = "";
+  $("facts-week").textContent = r.week ? `${r.year} week ${r.week}` : "This week";
+  const none = historyLoading
+    ? "Fun facts start once past seasons finish loading."
+    : "None yet. Check back after this week's games.";
+  const items = r.facts?.length ? r.facts.map((f) => f.text) : [none];
+  for (const text of items) {
+    const li = document.createElement("li");
+    li.textContent = text;
+    list.appendChild(li);
+  }
+  await showLeague(key);
+}
+
+const STANDING_GAP = 2;  // places between power rank and standing before it's marked ▲ or ▼
+const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+
+// The League tab's power rankings (from the latest projections) and all-time records (stored at sync).
+async function showLeague(key) {
+  if (!cache.league.has(key)) cache.league.set(key, await send("league", {league: key}));
+  const {power, records} = cache.league.get(key);
+  const teams = power?.teams || [];
+  $("power-title").textContent = power?.preseason
+    ? `Preseason power rankings${power.year ? ` ${power.year}` : ""}`
+    : power?.year ? `Power rankings ${power.year}` : "Power rankings";
+  $("power").textContent = "";
+  let arrows = false;
+  for (const t of teams) {  // already in rank order
+    const li = document.createElement("li");
+    li.append(t.owner);
+    if (t.record) {  // older servers send only the owner
+      const sub = document.createElement("span");
+      sub.className = "who standing";
+      sub.textContent = t.standing ? `${t.record} · ${ordinal(t.standing)} in standings` : t.record;
+      // 2+ places apart: better (▲) or worse (▼) than the record shows
+      if (Math.abs(t.gap || 0) >= STANDING_GAP) {
+        arrows = true;
+        const mark = document.createElement("span");
+        mark.className = t.gap > 0 ? "gap up" : "gap down";
+        mark.textContent = `${t.gap > 0 ? "▲" : "▼"} ${Math.abs(t.gap)}`;
+        mark.title = t.gap > 0 ? "Better than their record shows" : "Worse than their record shows";
+        sub.append(" ", mark);
+      }
+      li.append(sub);
+    }
+    $("power").appendChild(li);
+  }
+  $("power-key").hidden = !arrows;
+  if (!teams.length) {
+    $("power").textContent = power?.preseason ? "They appear after your draft." : "None yet. They come after a sync.";
+  }
+  const dl = $("records");
+  dl.textContent = "";
+  for (const r of records || []) {
+    const row = document.createElement("div");
+    const dt = document.createElement("dt");
+    const dd = document.createElement("dd");
+    dt.textContent = r.label;
+    dd.textContent = r.text;
+    row.append(dt, dd);
+    dl.appendChild(row);
+  }
+  if (!records?.length) dl.textContent = "Records appear once every past season is loaded.";
+  // preseason: last season's awards stay on top until the first game
+  showRecap(cache.league.get(key).recap, power?.preseason ? null : power?.year);
+}
+
+// ---- season recap: the write-up and awards ----
+const STORE_URL = "https://chromewebstore.google.com/detail/bllmjokpcnnapgmimiphfeekhfklpmok";
+let recapShown = null;  // the awards on screen, for Copy
+
+// Plain text for the league's group chat.
+function recapText(r) {
+  const lines = [`🏆 ${r.league_name ? `${r.league_name}: ` : ""}${r.year} season recap`, ""];
+  if (r.write_up) lines.push(r.write_up, "");
+  for (const a of r.awards) lines.push(`${a.icon} ${a.label}: ${a.text}`);
+  lines.push("", `Made with WaiverWire: ${STORE_URL}`);
+  return lines.join("\n");
+}
+
+// The latest finished season's awards: at the top and open once the current season has ended (latestYear is the
+// power rankings' season), else at the bottom, closed, as last season's.
+function showRecap(recap, latestYear) {
+  const box = $("recap-section");
+  recapShown = recap?.awards?.length ? recap : null;
+  box.hidden = !recapShown;
+  $("recap").textContent = "";
+  $("recap-status").textContent = "";
+  $("recap-write-up").textContent = recapShown?.write_up || "";
+  $("recap-write-up").hidden = !recapShown?.write_up;
+  if (!recapShown) return;
+  const fresh = !latestYear || recap.year >= latestYear;
+  $("recap-title").textContent = `${recap.year} season recap`;
+  box.open = fresh;
+  if (fresh) $("facts-panel").prepend(box);
+  else $("facts-panel").append(box);
+  for (const a of recap.awards) {
+    const row = document.createElement("div");
+    const dt = document.createElement("dt");
+    const dd = document.createElement("dd");
+    dt.textContent = `${a.icon} ${a.label}`;
+    dd.textContent = a.text;
+    row.append(dt, dd);
+    $("recap").appendChild(row);
+  }
+}
+
+$("copy-recap").addEventListener("click", async () => {
+  if (!recapShown) return;
+  try {
+    await navigator.clipboard.writeText(recapText(recapShown));
+    $("recap-status").textContent = "Copied";
+  } catch {
+    $("recap-status").textContent = "Couldn't copy. Try again.";
+  }
+});
+
+// ---- trades ----
+const names = (ps) => ps.map((p) => `${p.player} (${p.position})`).join(" + ");
+
+async function myTeam() {
+  const {myTeams = {}} = await chrome.storage.local.get("myTeams");  // league id -> team id
+  return myTeams[league()];
+}
+
+$("my-team").addEventListener("change", async () => {
+  const {myTeams = {}} = await chrome.storage.local.get("myTeams");
+  await chrome.storage.local.set({myTeams: {...myTeams, [league()]: $("my-team").value}});
+  $("team-bar").classList.toggle("unset", !$("my-team").value);
+  if (!$("trades-panel").classList.contains("hidden")) showTrades().catch(showError);
+});
+
+// The header's "My team" picker, used by Chat and Trades. The team list comes from /trades (no team given).
+async function loadTeams() {
+  const key = `${league()}||`;
+  if (!cache.trades.has(key)) {
+    const r = await send("trades", {league: league()});
+    if (!r.teams?.length) return fillTeams([]);  // not in yet (a first sync): not cached, so the next try asks again
+    cache.trades.set(key, r);
+  }
+  // The league is readable now (e.g. the first sync just claimed it): clear any Join prompt or "not synced" note.
+  if (!$("join-bar").classList.contains("hidden") || PROMPTS[$("error").dataset.code]) showError();
+  return fillTeams(cache.trades.get(key).teams || []);
+}
+
+async function fillTeams(teams) {
+  const team = await myTeam();
+  const select = $("my-team");
+  select.textContent = "";
+  select.add(new Option(teams.length ? "Pick your team" : "No teams yet", ""));
+  for (const t of teams) select.add(new Option(t.owner, String(t.team_id)));
+  select.value = team && teams.some((t) => String(t.team_id) === String(team)) ? String(team) : "";
+  $("team-bar").classList.toggle("unset", !select.value);
+}
+
+$("want").addEventListener("change", () => showTrades().catch(showError));
+
+let tradesShown = null;  // the league|team|position of the ideas on screen
+
+async function showTrades() {
+  const team = await myTeam();
+  const position = $("want").value;
+  const key = `${league()}|${team || ""}|${position}`;
+  if (!cache.trades.has(key)) {
+    // After a player refresh the same ideas stay on screen until the new ones are in (no flash of "Looking…").
+    const refreshing = key === tradesShown;
+    if (!refreshing) {
+      $("ideas").textContent = team ? "Looking…" : "";
+      $("strengths").textContent = "";
+    }
+    try {
+      cache.trades.set(key, await send("trades", {league: league(), team, position}));
+    } catch (e) {
+      if (!refreshing) $("ideas").textContent = "";  // not left on "Looking…": the error says what's wrong
+      throw e;
+    }
+  }
+  $("strengths").textContent = "";
+  const r = cache.trades.get(key);
+  tradesShown = key;
+  if (r.message) {
+    $("trades-about").textContent = r.message;
+    $("ideas").textContent = "";
+    return;
+  }
+  $("trades-about").textContent = r.weeks
+    ? `Weeks ${r.weeks[0]}–${r.weeks[1]} · projections ${ago(Date.parse(r.fetched_at))}` : "";
+  if (!r.team) {
+    $("ideas").textContent = "Pick your team above.";
+    return;
+  }
+  $("strengths").appendChild(table(["Spot", "Avg / week", "League avg", "Diff"],
+    r.strengths.map((s) => [s.slot, s.yours.toFixed(2), s.league_avg.toFixed(2),
+                            `${s.diff >= 0 ? "+" : ""}${s.diff.toFixed(2)}`]),
+    (row, col) => (col === 3 ? (row[3].startsWith("+") ? "up" : "down") : "")));
+  const ideas = $("ideas");
+  ideas.textContent = "";
+  if (!r.ideas.length) {
+    ideas.textContent = `No ${$("want").value ? $("want").value + " " : ""}trade helps your lineup.`;
+    return;
+  }
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const signed = (n) => `${n >= 0 ? "+" : ""}${n}`;
+  for (const d of r.ideas) {
+    const card = el("div", "idea");
+    const head = el("div", "idea-head");
+    head.append(el("strong", "", `With ${d.partner}`), el("span", "meta", `${d.give.length}-for-${d.get.length}`));
+    const swap = el("div", "swap");
+    swap.append(el("span", "k", "You give"), el("span", "", names(d.give)),
+                el("span", "k", "You get"), el("span", "", names(d.get)));
+    if (d.you_drop.length) swap.append(el("span", "k", "You drop"), el("span", "", d.you_drop.join(", ")));
+    if (d.they_drop.length) swap.append(el("span", "k", "They drop"), el("span", "", d.they_drop.join(", ")));
+    const gains = el("div", "gains");
+    gains.append(el("span", `badge ${d.my_gain >= 0 ? "good" : "bad"}`, `You ${signed(d.my_gain)} pts`),
+                 el("span", `badge ${d.their_gain >= 0 ? "good" : "bad"}`, `Them ${signed(d.their_gain)} pts`));
+    card.append(head, swap, gains);
+    ideas.appendChild(card);
+  }
+}
+
+// ---- sync ----
+function showSync(state) {
+  // No state: nothing running. A quiet stop (an automatic sync of a league you're not in) or sign-out removes it,
+  // and the last text ("Checking…") must not stay on screen as if still going.
+  state = state || {running: false, text: ""};
+  const was = syncing;
+  syncing = !!state.running;
+  if (was !== syncing) showHistory(lastStatus);  // the history note says "loading" only while a sync runs
+  $("sync-status").textContent = state.text;
+  $("sync-status").classList.toggle("error", !!state.error);
+  applyControls();
+  if (was !== syncing && $("error").dataset.code === "not_synced") showPrompt("not_synced");  // "Adding…" or back
+}
+
+// The open league's last full sync and player refresh, by any member (from /leagues). Blank for a league this
+// account isn't in: the server won't say.
+function showTimes(status) {
+  const ms = (iso) => (iso ? Date.parse(iso) : null);
+  $("last-sync").textContent = status
+    ? `Synced ${ago(ms(status.synced_at))} · players ${ago(ms(status.refreshed_at))}` : "";
+}
+
+// Everything shown for one league, emptied (a switch, a leave, or sign-out), so nothing of the last one lingers.
+function clearLeagueView() {
+  clearCache();
+  notMember = false;  // until this league's status says otherwise
+  showHistory(null);
+  for (const id of ["my-team", "facts", "power", "records", "recap", "recap-write-up", "strengths", "ideas"]) {
+    $(id).textContent = "";
+  }
+  $("recap-section").hidden = true;
+  recapShown = null;
+  tradesShown = null;
+  for (const id of ["trades-about", "error", "last-sync"]) $(id).textContent = "";
+  $("join-bar").classList.add("hidden");
+  $("team-bar").classList.add("unset");
+  $("power-title").textContent = "Power rankings";
+  $("facts-week").textContent = "This week";
+}
+
+// The open league changed: clear the old one's view, then load this one's (a league this account isn't in shows
+// the Join prompt, from loadTeams' join_required).
+function leagueChanged() {
+  clearLeagueView();
+  watching = null;
+  $("plan-status").textContent = "";
+  showPlan(null);
+  loadChat().catch(showError);
+  loadLeagues().catch(() => {});
+  loadSeasons().catch(() => {});
+  loadTeams().catch((e) => { if (e.code) showError(e); });
+  if (!$("facts-panel").classList.contains("hidden")) showFacts().catch(() => {});
+  if (!$("trades-panel").classList.contains("hidden")) showTrades().catch(() => {});
+}
+
+$("league").addEventListener("change", () => {
+  chrome.storage.local.set({league: $("league").value.trim()});
+  leagueChanged();
+});
+
+// The league ID from an ESPN fantasy tab's URL (league_url.js). Convenience only, not proof of anything: the
+// server decides who may use a league (see access.py). Chrome only shows this extension the URLs of
+// fantasy.espn.com tabs (its host permission), so no other browsing is visible to it.
+async function tabLeague() {
+  const [tab] = await chrome.tabs.query({active: true, lastFocusedWindow: true});
+  return tab?.url ? leagueFromUrl(tab.url) : null;
+}
+
+// Sets the open league from the active tab: true if it changed (the caller then loads it).
+async function takeTabLeague() {
+  const id = await tabLeague();
+  if (!id || id === $("league").value.trim()) return false;
+  $("league").value = id;
+  await chrome.storage.local.set({league: id});
+  return true;
+}
+
+async function leagueFromTab() {
+  if (await takeTabLeague()) leagueChanged();
+}
+
+chrome.tabs.onActivated.addListener(() => leagueFromTab().catch(() => {}));
+chrome.tabs.onUpdated.addListener((_id, info) => { if (info.url) leagueFromTab().catch(() => {}); });
+
+$("sync").addEventListener("click", async () => {
+  showError();
+  try { await send("sync", {league: league()}); } catch (e) { showError(e); }
+});
+
+$("resync").addEventListener("click", async () => {
+  showError();
+  try { await send("resync", {league: league(), year: $("resync-year").value}); } catch (e) { showError(e); }
+});
+
+// While a new league's past seasons load (newest first), say what works now. status: the /leagues reply, or null.
+let lastStatus = null;  // the last /leagues reply shown, so the note can be redrawn when a sync starts or stops
+
+function showHistory(status) {
+  lastStatus = status;
+  const h = status?.history;
+  historyLoading = !!h && h.done < h.want;
+  // Only while a sync runs: a sync that stopped says why on the Sync tab. Seasons ESPN won't show don't count.
+  $("history-note").classList.toggle("hidden", !(historyLoading && syncing));
+  if (historyLoading) $("history-note").textContent = `Loading past seasons (${h.done} of ${h.want})…`;
+}
+
+// Fix a season's choices: only the seasons this league has on ESPN (from the server), newest first.
+async function loadSeasons() {
+  const select = $("resync-year");
+  const keep = select.value;
+  let seasons = [];
+  let status = null;
+  try {
+    status = await send("status", {league: league()});
+    seasons = status.seasons || [];
+    notMember = false;
+  } catch (e) {
+    // join_required: a league others use that this account isn't in. not_synced (nobody has added it) still
+    // allows Full sync: that's how a new league gets added.
+    notMember = e.code === "join_required";
+  }
+  showHistory(status);
+  showTimes(status);
+  showPlan(status?.plan);
+  showNotice(status?.notice);
+  applyControls();
+  select.textContent = "";
+  if (!seasons.length) select.add(new Option("Sync first", ""));
+  for (const y of seasons) select.add(new Option(String(y), String(y)));
+  if (seasons.map(String).includes(keep)) select.value = keep;
+  $("resync").disabled = notMember || !seasons.length;
+}
+
+// The notice line: news for everyone from the server, until this browser dismisses that notice (by its id).
+let noticeShown = null;
+async function showNotice(notice) {
+  if (notice === undefined) return;  // the status couldn't be read: leave it as it is
+  let dismissed = null;
+  try {
+    ({noticeDismissed: dismissed} = await chrome.storage.local.get("noticeDismissed"));
+  } catch {}
+  noticeShown = notice?.text && notice.id !== dismissed ? notice : null;
+  $("notice").classList.toggle("hidden", !noticeShown);
+  if (!noticeShown) return;
+  $("notice-text").textContent = noticeShown.text;
+  const link = $("notice-link");
+  link.hidden = !noticeShown.link?.startsWith("https://");
+  if (!link.hidden) link.href = noticeShown.link;
+}
+
+$("notice-close").addEventListener("click", async () => {
+  $("notice").classList.add("hidden");
+  if (noticeShown) await chrome.storage.local.set({noticeDismissed: noticeShown.id});
+});
+
+// The Sync tab's actions: off while a sync runs, and for a league this account isn't in (Join first).
+function applyControls() {
+  $("sync").disabled = $("refresh").disabled = syncing || notMember;
+  $("leave").disabled = notMember;
+}
+
+$("join").addEventListener("click", async () => {
+  const action = $("join").dataset.action;
+  if (action === "upgrade") return upgrade();
+  if (action === "add") {  // the league's first sync: the same as Full sync, with its progress on the Sync tab
+    try {
+      const id = league();
+      await chrome.storage.local.set({league: id});  // and the league to keep synced from now on
+      await send("sync", {league: id});
+      selectTab("tab-sync");
+    } catch (e) { showError(e); }
+    return;
+  }
+  showError();
+  $("join").disabled = true;
+  try {
+    const r = await send("join", {league: league()});
+    $("join-bar").classList.add("hidden");
+    if (r.new) showError({code: "not_synced", message: "This league isn't in WaiverWire yet."});
+    else {
+      await chrome.storage.local.set({league: league()});  // joined: this is the league to autosync again
+      leagueChanged();
+    }
+  } catch (e) {
+    showError(e.code ? new Error(e.message) : e);  // a refused join shows its reason, not the join button again
+  } finally {
+    $("join").disabled = false;
+  }
+});
+
+// ---- plan: free or paid, Upgrade and Manage (Stripe's own pages, opened in a new tab by background.js) ----
+let plan = null;  // the open league's plan, from /leagues (billing.status on the server)
+let watching = null;  // the current watch for a plan change, after Upgrade or Manage (openStripe)
+
+function showPlan(p) {
+  plan = p || null;
+  // Answers asked while the league was free carry an Upgrade link: only while it's still free.
+  for (const el of document.querySelectorAll(".upgrade-link")) el.hidden = !!p?.paid || (!!p && !p.payments);
+  const show = !!p && (p.paid || p.payments);
+  $("plan-section").classList.toggle("hidden", !show);
+  if (!show) return;
+  let text = "Free league";
+  if (p.paid && p.payer) text = `Paid until ${day(p.paid_until)} · ${p.renews ? "renews each year" : "won't renew"}`;
+  else if (p.paid && p.stripe) text = `Paid by a league member until ${day(p.paid_until)}`;
+  else if (p.paid) text = `Paid until ${day(p.paid_until)}`;
+  $("plan-text").textContent = text;
+  $("upgrade").classList.toggle("hidden", p.paid || !p.payments || notMember);
+  $("manage").classList.toggle("hidden", !(p.paid && p.payer));
+  $("plan-actions").classList.toggle("hidden", $("upgrade").classList.contains("hidden")
+                                              && $("manage").classList.contains("hidden"));
+  if (p.paid && $("join").dataset.action === "upgrade") showError();  // paid now: the limit card goes
+}
+
+// Open a Stripe page (checkout, or the payer's Manage page) in a new tab, then check every few seconds for 15
+// minutes, so the panel shows a payment, a cancellation or an un-cancellation by itself, however many happen.
+const planKey = (p) => JSON.stringify([p?.paid, p?.paid_until, p?.renews]);
+
+async function openStripe(type, opening, opened) {
+  showError();
+  const id = league();
+  let before = planKey(plan);
+  $("plan-status").textContent = opening;
+  try {
+    await send(type, {league: id});
+  } catch (e) {
+    $("plan-status").textContent = "";
+    return showError(e);
+  }
+  $("plan-status").textContent = opened;
+  const me = watching = Symbol(id);
+  const until = Date.now() + 15 * 60_000;
+  while (watching === me && Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 5000));
+    if (watching !== me || league() !== id) return;
+    try {
+      const status = await send("status", {league: id});
+      if (planKey(status.plan) !== before) {  // keep watching: on Stripe's page they may change it again
+        showPlan(status.plan);
+        before = planKey(status.plan);
+        $("plan-status").textContent = "";
+      }
+    } catch { /* a passing failure: check again */ }
+  }
+  if (watching === me) {
+    watching = null;
+    $("plan-status").textContent = "";
+  }
+}
+
+// Coming back to the panel (e.g. from a Stripe tab) or opening the Sync tab re-reads the plan, at most every 10
+// seconds, so a change made on Stripe's page shows even when no watch is running (the panel was reopened).
+let planChecked = 0;
+function recheckPlan() {
+  const id = league();
+  if (!id || Date.now() - planChecked < 10_000) return;
+  planChecked = Date.now();
+  send("status", {league: id}).then((status) => { if (league() === id) showPlan(status.plan); }).catch(() => {});
+}
+window.addEventListener("focus", recheckPlan);
+
+const upgrade = () => openStripe("checkout", "Opening the payment page…", "Checkout opened in a new tab.");
+$("upgrade").addEventListener("click", () => upgrade());
+$("manage").addEventListener("click", () => openStripe("manage", "Opening…", "Opened in a new tab."));
+
+// Leave the open league, after a confirm step in the panel (the side panel has no confirm() dialog).
+$("leave").addEventListener("click", () => {
+  showError();
+  let id;
+  try { id = league(); } catch (e) { return showError(e); }
+  const name = $("league-pick").selectedOptions[0]?.textContent;
+  $("leave-text").textContent = `Leave ${name && $("league-pick").value === id ? name : `league ${id}`}? ` +
+    "You can rejoin later.";
+  $("leave-confirm").classList.remove("hidden");
+});
+$("leave-no").addEventListener("click", () => $("leave-confirm").classList.add("hidden"));
+$("leave-yes").addEventListener("click", async () => {
+  $("leave-yes").disabled = true;
+  try {
+    const left = league();
+    await send("leave", {league: left});  // background.js also stops autosyncing it
+    $("leave-confirm").classList.add("hidden");
+    // Another league this account is still in, if any. Else stay on this one, with the Join prompt (one click to
+    // rejoin), but not as the autosync league: syncing a league you're not in would run the join check by itself.
+    const {leagues} = await send("my-leagues");
+    const next = leagues[0] ? String(leagues[0].league) : "";
+    $("league").value = next || left;
+    if (next) await chrome.storage.local.set({league: next});
+    leagueChanged();
+  } catch (e) {
+    showError(e);
+  } finally {
+    $("leave-yes").disabled = false;
+  }
+});
+
+// The league picker: the leagues this account has joined. Hidden when there is one or none.
+async function loadLeagues() {
+  const {leagues} = await send("my-leagues");
+  myLeagues = leagues;
+  const select = $("league-pick");
+  select.textContent = "";
+  for (const l of leagues) select.add(new Option(l.name || `League ${l.league}`, String(l.league)));
+  const current = $("league").value.trim();
+  if (leagues.some((l) => String(l.league) === current)) select.value = current;
+  $("league-bar").classList.toggle("hidden", leagues.length < 2);
+  if (!current && leagues.length) {  // nothing open (e.g. signed in away from ESPN): open the first league
+    $("league").value = String(leagues[0].league);
+    await chrome.storage.local.set({league: $("league").value});
+    leagueChanged();
+  } else if (!current) {
+    showPrompt("no_league");  // no leagues at all: now it's right to say "open your league's page"
+  }
+}
+
+$("league-pick").addEventListener("change", async () => {
+  const id = $("league-pick").value;
+  $("league").value = id;
+  await chrome.storage.local.set({league: id});
+  leagueChanged();
+});
+
+$("refresh").addEventListener("click", async () => {
+  showError();
+  try { await send("refresh", {league: league()}); } catch (e) { showError(e); }
+});
+
+chrome.storage.session.onChanged.addListener((changes) => {
+  if (changes.sync) showSync(changes.sync.newValue);
+});
+chrome.storage.local.onChanged.addListener((changes) => {
+  // A sync's milestones (sync.js ready()): the teams, this season, then each past season.
+  if (changes.syncReady && String(changes.syncReady.newValue?.league) === $("league").value.trim()) {
+    if (changes.syncReady.newValue.stage === "season") {
+      // A past season changes only the season list and the "n of m loaded" note: trade ideas and rankings are
+      // this season's, and the records wait for the whole history (they refresh when the sync finishes).
+      loadSeasons().catch(() => {});
+    } else {
+      clearCache();
+      loadTeams().catch(() => {});
+      loadSeasons().catch(() => {});
+      if (!$("facts-panel").classList.contains("hidden")) showFacts().catch(() => {});
+      if (!$("trades-panel").classList.contains("hidden")) showTrades().catch(() => {});
+    }
+  }
+  if (changes.lastSuccess || changes.lastRefreshOk) {  // a sync can bring new facts, projections and teams
+    clearCache();
+    loadSeasons().catch(() => {});
+    loadTeams().catch(() => {});
+  }
+  if (changes.lastSuccess && !$("facts-panel").classList.contains("hidden")) showFacts().catch(() => {});
+  // A refresh reloads rosters and projections, so open trade ideas follow roster moves.
+  if ((changes.lastSuccess || changes.lastRefreshOk) && !$("trades-panel").classList.contains("hidden")) {
+    showTrades().catch(() => {});
+  }
+});
+
+(async () => {
+  const saved = await chrome.storage.local.get(["league", "chat"]);
+  $("league").value = saved.league || DEFAULT_LEAGUE;
+  if (saved.chat?.length) {  // the old single history belongs to the league that was open then
+    await chrome.storage.local.set({[`chat:${$("league").value.trim()}`]: saved.chat});
+    await chrome.storage.local.remove("chat");
+  }
+  await loadChat();
+  showSync((await chrome.storage.session.get("sync")).sync);
+  await leagueFromTab().catch(() => {});  // before render: opening the panel may start a sync for this league
+  await render().catch(showError);
+})();
