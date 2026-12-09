@@ -73,7 +73,12 @@ const handlers = {
     if (store.get("league") === String(msg.league)) store.remove("league");
     return r;
   },
-  "my-leagues": () => callApi("GET", "/ext/leagues?mine=1"),
+  "my-leagues": async () => {
+    const r = await callApi("GET", "/ext/leagues?mine=1");
+    if (!r.leagues?.length) loading(false);  // no league to load: the panel says what to do
+    return r;
+  },
+  "invite": (msg) => callApi("POST", "/ext/sync", {league: Number(msg.league), step: "invite"}),
   "ask": (msg) => callApi("POST", "/ext/ask", {question: msg.question, league: Number(msg.league),
                                               history: Array.isArray(msg.history) ? msg.history.slice(-3) : [],
                                               ...(msg.team ? {team: Number(msg.team)} : {})}),
@@ -82,6 +87,7 @@ const handlers = {
     try {
       r = await callApi("GET", `/ext/leagues?league=${encodeURIComponent(msg.league)}`);
     } catch (e) {
+      loading(false);
       hideMe();  // not a member of this one (or it can't be read): nothing to pick
       showMeLine(null);
       throw e;
@@ -93,9 +99,13 @@ const handlers = {
   "manage": (msg) => openStripe("/ext/billing/manage", msg.league),
   "funfacts": (msg) => callApi("GET", `/ext/funfacts?league=${encodeURIComponent(msg.league)}`),
   "league": (msg) => callApi("GET", `/ext/league?league=${encodeURIComponent(msg.league)}`),
-  "trades": (msg) => callApi("GET", `/ext/trades?league=${encodeURIComponent(msg.league)}` +
-                                    (msg.team ? `&team=${encodeURIComponent(msg.team)}` : "") +
-                                    (msg.position ? `&position=${encodeURIComponent(msg.position)}` : "")),
+  "trades": (msg) => {
+    const r = callApi("GET", `/ext/trades?league=${encodeURIComponent(msg.league)}` +
+                             (msg.team ? `&team=${encodeURIComponent(msg.team)}` : "") +
+                             (msg.position ? `&position=${encodeURIComponent(msg.position)}` : ""));
+    if (!msg.team && !msg.position) names.set(String(msg.league), r);  // "Which one are you?" reuses the list
+    return r;
+  },
 };
 
 // ---- the web's own notes (a line under the header) ----
@@ -119,6 +129,21 @@ function say(text, error = false) {
 // they switched ESPN accounts.
 
 let meLeague = null;  // the league the card is for
+const names = new Map();  // league -> the pending /trades reply with its team names (from the panel's own call)
+
+function namesFor(league) {
+  if (!names.has(league)) names.set(league, callApi("GET", `/ext/trades?league=${encodeURIComponent(league)}`));
+  return names.get(league).catch((e) => { names.delete(league); throw e; });
+}
+
+// Until the open league's status is in, "Loading your league…" instead of its tabs, so nothing shows before
+// "Which one are you?" when it's needed. A safety timer lets it go if no answer comes.
+let loadingTimer = null;
+function loading(on) {
+  clearTimeout(loadingTimer);
+  document.body.classList.toggle("loading-league", on);
+  if (on) loadingTimer = setTimeout(() => loading(false), 10_000);
+}
 let meNow = null;  // that league's status "me"
 
 function lock(on) {
@@ -132,7 +157,9 @@ function showMeLine(me) {
 }
 
 async function showMe(league, me, changing = false) {
-  if ($("league").value.trim() !== league || !me) return;
+  if ($("league").value.trim() !== league) return;
+  loading(false);
+  if (!me) return;
   meLeague = league;
   meNow = me;
   showMeLine(me);
@@ -157,7 +184,7 @@ async function showMe(league, me, changing = false) {
   select.add(new Option("Loading names…", ""));
   card.classList.remove("hidden");
   if (changing) card.scrollIntoView({block: "nearest"});
-  const {teams = []} = await callApi("GET", `/ext/trades?league=${encodeURIComponent(league)}`);
+  const {teams = []} = await namesFor(league);
   if ($("league").value.trim() !== league) return;
   const taken = new Set((me.taken || []).map(String));
   select.textContent = "";
@@ -201,44 +228,7 @@ async function saveMe() {
   }
 }
 
-// ---- invite links ----
-
-async function makeInvite() {
-  say();
-  let league;
-  try {
-    league = $("league").value.trim();
-    if (!league) throw new Error("Open a league first.");
-    $("invite-make").disabled = true;
-    const r = await callApi("POST", "/ext/sync", {league: Number(league), step: "invite"});
-    const url = `${APP_URL}?invite=${encodeURIComponent(r.token)}`;
-    const until = new Date(r.expires * 1000).toLocaleDateString([], {month: "short", day: "numeric"});
-    $("invite-url").value = url;
-    $("invite-about").textContent = `Works until ${until}, for up to ${r.uses} people.`;
-    $("invite-result").classList.remove("hidden");
-    $("invite-share").classList.toggle("hidden", !navigator.share);
-  } catch (e) {
-    say(e.message, true);
-  } finally {
-    $("invite-make").disabled = false;
-  }
-}
-
-async function shareInvite() {
-  try {
-    await navigator.share({title: "WaiverWire", text: "Join our league on WaiverWire:", url: $("invite-url").value});
-  } catch { /* closed the share sheet */ }
-}
-
-async function copyInvite() {
-  try {
-    await navigator.clipboard.writeText($("invite-url").value);
-    $("invite-copy").textContent = "Copied";
-    setTimeout(() => { $("invite-copy").textContent = "Copy"; }, 2000);
-  } catch {
-    $("invite-url").select();
-  }
-}
+// ---- invite links (the card is the panel's own, in Account) ----
 
 // An invite link opened: remember it (through sign-in, which leaves the page), then join once signed in.
 async function acceptInvite() {
@@ -264,6 +254,7 @@ async function acceptInvite() {
 
 let installEvent = null;
 window.addEventListener("beforeinstallprompt", (e) => {  // Android Chrome: our own Install button
+  if (!/Android/.test(navigator.userAgent)) return;  // a computer: leave Chrome's own install option alone
   e.preventDefault();
   installEvent = e;
   showInstallTip();
@@ -276,7 +267,8 @@ function showInstallTip() {
   if (installed || tipClosed) return;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);  // iPads report a Mac
-  if (!ios && !installEvent) return;
+  const phone = ios || (/Android/.test(navigator.userAgent) && matchMedia("(pointer: coarse)").matches);
+  if (!phone || (!ios && !installEvent)) return;  // a computer: the extension's the way there, so no tip
   $("install-steps").classList.toggle("hidden", !ios);  // iPhone: by hand, step by step; Android: Install
   $("install-go").classList.toggle("hidden", !installEvent);
   $("install-tip").classList.remove("hidden");
@@ -325,13 +317,11 @@ function adaptPage() {
   }).observe($("join-text"), {childList: true, characterData: true, subtree: true});
   $("web-msg").addEventListener("click", () => say());
   $("who-save").addEventListener("click", saveMe);
+  $("league-pick").addEventListener("change", () => loading(true));  // another league: hold until its status
   $("who-cancel").addEventListener("click", hideMe);
   $("me-change").addEventListener("click", () => {
     if (meLeague && meNow) showMe(meLeague, meNow, true).catch((e) => say(e.message, true));
   });
-  $("invite-make").addEventListener("click", makeInvite);
-  $("invite-share").addEventListener("click", shareInvite);
-  $("invite-copy").addEventListener("click", copyInvite);
   $("install-go").addEventListener("click", async () => {
     installEvent?.prompt();
     closeInstallTip();
@@ -339,6 +329,8 @@ function adaptPage() {
   $("install-close").addEventListener("click", closeInstallTip);
   $("sign-out").addEventListener("click", () => {
     hideMe();
+    loading(false);
+    names.clear();
     say();
   });
 }
@@ -357,6 +349,7 @@ function adaptPage() {
     say(e.message, true);
   }
   await acceptInvite();
+  if (await whoAmI()) loading(true);  // signed in: hold the tabs until the league's status is in
   await import("./panel.js");
   showInstallTip();
 })();
