@@ -15,6 +15,9 @@ const NO_LEAGUE = "You're not in a league yet.";  // the paste box above says wh
 // opening a link says "sign in to join" right there, and anyone signed in without a league can paste the link.
 const INVITE_RE = /(?:invite=)?([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])/;
 const installed = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);  // iPads report a Mac
+const isPhone = () => isIos() || (/Android/.test(navigator.userAgent) && matchMedia("(pointer: coarse)").matches);
 
 function err(message, code) {
   const e = new Error(message);
@@ -246,6 +249,12 @@ async function acceptInvite() {
   if (!(await whoAmI())) {
     $("invite-banner").classList.remove("hidden");
     $("signed-out").querySelector(".card p").textContent = "Sign in to join your league.";
+    if (isPhone() && !installed()) {  // two ways in: here, or the app (which can't see this link: paste it there)
+      $("invite-how").textContent = "Sign in below to use it here. Or, to use the app instead: tap Copy invite, " +
+        "add WaiverWire to your home screen (steps below), open it, sign in, and paste the invite.";
+      $("invite-copy-row").classList.remove("hidden");
+      showInstallTip(true);
+    }
     return false;
   }
   store.remove("invite");
@@ -291,12 +300,13 @@ window.addEventListener("beforeinstallprompt", (e) => {  // Android Chrome: our 
 let tipClosed = false;  // this visit only
 let inLeague = false;  // signed in and in a league (my-leagues): only then suggest installing (see NO_LEAGUE)
 
-function showInstallTip() {
-  if (installed() || tipClosed || !inLeague) return;
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);  // iPads report a Mac
-  const phone = ios || (/Android/.test(navigator.userAgent) && matchMedia("(pointer: coarse)").matches);
-  if (!phone || (!ios && !installEvent)) return;  // a computer: the extension's the way there, so no tip
+// forInvite: on an invite link, signed out, for someone who'd rather use the app (they paste the invite there).
+let tipForInvite = false;
+function showInstallTip(forInvite = false) {
+  tipForInvite = tipForInvite || forInvite;
+  if (installed() || tipClosed || !(inLeague || tipForInvite)) return;
+  const ios = isIos();
+  if (!isPhone() || (!ios && !installEvent)) return;  // a computer: the extension's the way there, so no tip
   $("install-steps").classList.toggle("hidden", !ios);  // iPhone: by hand, step by step; Android: Install
   $("install-go").classList.toggle("hidden", !installEvent);
   $("install-tip").classList.remove("hidden");
@@ -340,11 +350,23 @@ function adaptPage() {
   fix.previousElementSibling.classList.add("hidden");  // its heading
   $("desktop-note").textContent = DESKTOP;
   // The panel's "open your league's page on ESPN" doesn't apply on a phone.
+  // The panel's prompt card speaks for the extension (open ESPN, Join by ESPN check, Add league by syncing). On
+  // the web, joining is the paste box and adding a league is the extension's job: reword, and drop those buttons.
+  const WEB_PROMPTS = {
+    "Open your league's page on ESPN.": NO_LEAGUE,
+    "You're not in this league yet.": "You're not in this league. Paste an invite link above to join it.",
+    "This league isn't in WaiverWire yet.": "This league isn't in WaiverWire yet. Someone in it adds it with the " +
+      "WaiverWire Chrome extension.",
+  };
   new MutationObserver(() => {
-    if ($("join-text").textContent === "Open your league's page on ESPN.") {
-      $("join-text").textContent = NO_LEAGUE;
+    const web = WEB_PROMPTS[$("join-text").textContent];
+    if (web) $("join-text").textContent = web;
+    const action = $("join").dataset.action;
+    // only when it isn't hidden yet: changing the class is itself a change this observer sees
+    if ((action === "join" || action === "add") && !$("join").classList.contains("hidden")) {
+      $("join").classList.add("hidden");  // Upgrade stays
     }
-  }).observe($("join-text"), {childList: true, characterData: true, subtree: true});
+  }).observe($("join-bar"), {childList: true, characterData: true, subtree: true, attributes: true});
   $("web-msg").addEventListener("click", () => say());
   $("who-save").addEventListener("click", saveMe);
   $("league-pick").addEventListener("change", () => loading(true));  // another league: hold until its status
@@ -357,6 +379,14 @@ function adaptPage() {
     closeInstallTip();
   });
   $("install-close").addEventListener("click", closeInstallTip);
+  $("invite-copy-token").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(`${APP_URL}?invite=${store.get("invite")}`);
+      $("invite-copy-token").textContent = "Copied";
+    } catch {
+      say("Couldn't copy. Use the link from your messages instead.", true);
+    }
+  });
   $("paste-join").addEventListener("click", joinPasted);
   $("paste-url").addEventListener("keydown", (e) => { if (e.key === "Enter") joinPasted(); });
   $("sign-out").addEventListener("click", () => {
