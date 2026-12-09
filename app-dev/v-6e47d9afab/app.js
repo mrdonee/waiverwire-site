@@ -77,8 +77,10 @@ const handlers = {
               "Chrome extension on a computer.");
   },
   "leave": async (msg) => {
+    const name = [...$("league-pick").options].find((o) => o.value === String(msg.league))?.textContent;
     const r = await callApi("POST", "/ext/sync", {league: Number(msg.league), step: "leave"});
     if (store.get("league") === String(msg.league)) store.remove("league");
+    if (r.left) showRejoin(String(msg.league), name);  // the undo, whichever league the panel opens next
     return r;
   },
   "my-leagues": async () => {
@@ -102,7 +104,6 @@ const handlers = {
       r = await callApi("GET", `/ext/leagues?league=${encodeURIComponent(msg.league)}`);
     } catch (e) {
       loading(false);
-      if (e.code === "join_required") offerRejoin(String(msg.league)).catch(() => {});
       hideMe();  // not a member of this one (or it can't be read): nothing to pick
       showMeLine(null);
       throw e;
@@ -250,16 +251,16 @@ async function saveMe() {
   }
 }
 
-// ---- rejoin: a league this account left itself in the last 30 days comes back without an invite ----
+// ---- rejoin: undo a mistaken leave, right after it ----
 
 let rejoinLeague = null;  // the league the Rejoin card is for
 
-async function offerRejoin(league) {
-  const {can_rejoin: ok} = await callApi("POST", "/ext/sync", {league: Number(league), step: "rejoin", check: true});
-  if (!ok || $("league").value.trim() !== league) return;
+// Shown the moment a leave succeeds, whichever league the panel opens next; closing the app or picking another
+// league ends it. The server allows the undo for an hour after the leave (members.can_rejoin).
+function showRejoin(league, name) {
   rejoinLeague = league;
+  $("rejoin-text").textContent = `You left ${name || "this league"}. Left by accident?`;
   $("rejoin-card").classList.remove("hidden");
-  $("join-text").textContent = "You're not in this league right now.";
 }
 
 function hideRejoin() {
