@@ -442,6 +442,7 @@ function adaptPage() {
     }
   });
   $("rejoin-go").addEventListener("click", doRejoin);
+  $("rejoin-close").addEventListener("click", hideRejoin);
   $("league-pick").addEventListener("change", hideRejoin);
   $("paste-join").addEventListener("click", () => joinPasted());
   $("paste-url").addEventListener("keydown", (e) => { if (e.key === "Enter") joinPasted(); });
