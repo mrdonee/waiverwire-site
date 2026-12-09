@@ -610,10 +610,15 @@ function showSync(state) {
 
 // The open league's last full sync and player refresh, by any member (from /leagues). Blank for a league this
 // account isn't in: the server won't say.
+// One time for people: the latest of the full sync (scores, history) and the player refresh (rosters, injuries,
+// projections). Both, separately, on hover.
 function showTimes(status) {
   const ms = (iso) => (iso ? Date.parse(iso) : null);
-  $("last-sync").textContent = status
-    ? `Synced ${ago(ms(status.synced_at))} · players ${ago(ms(status.refreshed_at))}` : "";
+  const full = ms(status?.synced_at);
+  const players = ms(status?.refreshed_at);
+  const latest = Math.max(full || 0, players || 0) || null;
+  $("last-sync").textContent = status ? `Updated ${ago(latest)}` : "";
+  $("last-sync").title = status ? `Full sync ${ago(full)} · players ${ago(players)}` : "";
 }
 
 // Everything shown for one league, emptied (a switch, a leave, or sign-out), so nothing of the last one lingers.
