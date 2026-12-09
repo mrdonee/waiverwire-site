@@ -250,10 +250,12 @@ async function saveMe() {
   }
 }
 
-// ---- rejoin: a league this account left itself in the last 30 days comes back without an invite ----
+// ---- rejoin: undo a mistaken leave, right after it ----
 
 let rejoinLeague = null;  // the league the Rejoin card is for
 
+// Right after leaving, the league is still the open one, so its status says "not a member": the server says
+// whether this is an undo (a leave in the last hour). Closing the app or switching leagues ends the offer.
 async function offerRejoin(league) {
   const {can_rejoin: ok} = await callApi("POST", "/ext/sync", {league: Number(league), step: "rejoin", check: true});
   if (!ok || $("league").value.trim() !== league) return;
@@ -391,9 +393,9 @@ function adaptPage() {
   fix.classList.add("hidden");
   fix.previousElementSibling.classList.add("hidden");  // its heading
   $("desktop-note").textContent = DESKTOP;
-  // Account sections about the open league (its status, inviting to it, leaving it): hidden when there's no
-  // league (body.no-league), so Account is just sign out and Delete my account then.
-  for (const id of ["last-sync", "invite-make", "leave"]) {
+  // Account sections about the open league (inviting to it, leaving it): hidden when there's no league
+  // (body.no-league). Status stays: its sync note is useful either way (its "Synced …" line is blank then).
+  for (const id of ["invite-make", "leave"]) {
     const card = $(id).closest(".card");
     card.classList.add("league-only");
     if (card.previousElementSibling?.tagName === "H2") card.previousElementSibling.classList.add("league-only");
