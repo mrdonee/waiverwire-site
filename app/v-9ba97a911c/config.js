@@ -8,4 +8,5 @@ export const GOOGLE_SIGN_IN = true;  // the stack's GoogleSignIn output: show "C
 export const EMAIL_SIGN_IN = false;  // the stack's EmailSignIn output: show "Sign in with email" (off on prod)
 export const ESPN_BASE = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl";
 export const DEFAULT_LEAGUE = "";
+export const WEB_APP_URL = "https://mrdonee.github.io/waiverwire-site/app/";  // the phone web app, for invite links (cdk.json webUrls)
 export const APP_URL = "https://mrdonee.github.io/waiverwire-site/app/";  // the web app's address (web/build.py)
