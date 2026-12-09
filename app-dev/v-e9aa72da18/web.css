@@ -40,3 +40,8 @@ body.must-pick #signed-in, body.must-pick #team-bar, body.must-pick #history-not
 #web-loading { display: none; }
 body.loading-league #web-loading { display: block; }
 body.loading-league #signed-in, body.loading-league #team-bar { display: none !important; }
+/* signed in but in no league: just the note and the paste box (app.js my-leagues) */
+body.no-league #tab-chat, body.no-league #tab-trades, body.no-league #tab-facts, body.no-league #chat-panel,
+body.no-league #trades-panel, body.no-league #facts-panel, body.no-league #team-bar, body.no-league #league-bar
+{ display: none !important; }
+body.no-league .league-only { display: none !important; }
