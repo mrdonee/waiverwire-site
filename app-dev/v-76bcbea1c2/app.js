@@ -86,6 +86,9 @@ const handlers = {
     if (!r.leagues?.length) loading(false);  // no league to load: the panel says what to do
     inLeague = !!r.leagues?.length;
     $("paste-card").classList.toggle("hidden", inLeague);  // no league yet: paste an invite link here
+    // ...and no Chat, Trades or League tabs: with no league they'd only say to open ESPN or enter a league ID
+    document.body.classList.toggle("no-league", !inLeague);
+    if (!inLeague) $("tab-sync").click();  // Account (sign out, delete account) is all there is to use
     showInstallTip();  // only now: join first (in this browser), then add to the home screen
     return r;
   },
@@ -99,10 +102,12 @@ const handlers = {
       r = await callApi("GET", `/ext/leagues?league=${encodeURIComponent(msg.league)}`);
     } catch (e) {
       loading(false);
+      if (e.code === "join_required") offerRejoin(String(msg.league)).catch(() => {});
       hideMe();  // not a member of this one (or it can't be read): nothing to pick
       showMeLine(null);
       throw e;
     }
+    if (String(msg.league) === rejoinLeague) hideRejoin();  // a member again
     showMe(String(msg.league), r.me).catch(() => {});
     return r;
   },
@@ -220,6 +225,11 @@ async function saveMe() {
   $("who-save").disabled = true;
   try {
     const r = await callApi("POST", "/ext/sync", {league: Number(league), step: "owner", team: Number(team)});
+    // "My team" starts as the pick, so nobody picks twice; it can still be switched to see another team's side.
+    // A later Change moves it only if it was still on the old pick (a switch on purpose stays).
+    const myTeams = store.get("myTeams") || {};
+    const before = myTeams[league];
+    if (!before || String(before) === String(meNow?.team)) store.set("myTeams", {...myTeams, [league]: team});
     if (document.body.classList.contains("must-pick")) {  // the first pick: load the league from the top
       location.reload();
       return;
@@ -228,14 +238,46 @@ async function saveMe() {
     meNow = {...meNow, ...r};
     showMeLine(meNow);
     say(`Thanks, ${r.owner || "you're set"}.`);
-    if (!$("my-team").value && [...$("my-team").options].some((o) => o.value === team)) {
-      $("my-team").value = team;  // a starting point for "My team"; it can still be switched
+    if (store.get("myTeams")?.[league] === team && $("my-team").value !== team &&
+        [...$("my-team").options].some((o) => o.value === team)) {
+      $("my-team").value = team;  // show it now, the way the panel does when "My team" changes
       $("my-team").dispatchEvent(new Event("change"));
     }
   } catch (e) {
     say(e.message, true);
   } finally {
     $("who-save").disabled = false;
+  }
+}
+
+// ---- rejoin: a league this account left itself in the last 30 days comes back without an invite ----
+
+let rejoinLeague = null;  // the league the Rejoin card is for
+
+async function offerRejoin(league) {
+  const {can_rejoin: ok} = await callApi("POST", "/ext/sync", {league: Number(league), step: "rejoin", check: true});
+  if (!ok || $("league").value.trim() !== league) return;
+  rejoinLeague = league;
+  $("rejoin-card").classList.remove("hidden");
+  $("join-text").textContent = "You're not in this league right now.";
+}
+
+function hideRejoin() {
+  rejoinLeague = null;
+  $("rejoin-card").classList.add("hidden");
+}
+
+async function doRejoin() {
+  const league = rejoinLeague;
+  if (!league) return;
+  $("rejoin-go").disabled = true;
+  try {
+    await callApi("POST", "/ext/sync", {league: Number(league), step: "rejoin"});
+    store.set("league", league);
+    location.reload();  // load it from the top: "Which one are you?", then the tabs
+  } catch (e) {
+    say(e.message, true);
+    $("rejoin-go").disabled = false;
   }
 }
 
@@ -359,8 +401,10 @@ function adaptPage() {
       "WaiverWire Chrome extension.",
   };
   new MutationObserver(() => {
-    const web = WEB_PROMPTS[$("join-text").textContent];
-    if (web) $("join-text").textContent = web;
+    const text = $("join-text").textContent;
+    const left = text === "You're not in this league yet." && rejoinLeague === $("league").value.trim();
+    const web = left ? "You're not in this league right now." : WEB_PROMPTS[text];
+    if (web && web !== text) $("join-text").textContent = web;
     const action = $("join").dataset.action;
     // only when it isn't hidden yet: changing the class is itself a change this observer sees
     if ((action === "join" || action === "add") && !$("join").classList.contains("hidden")) {
@@ -388,10 +432,14 @@ function adaptPage() {
       say("Couldn't copy. Use the link from your messages instead.", true);
     }
   });
+  $("rejoin-go").addEventListener("click", doRejoin);
+  $("league-pick").addEventListener("change", hideRejoin);
   $("paste-join").addEventListener("click", joinPasted);
   $("paste-url").addEventListener("keydown", (e) => { if (e.key === "Enter") joinPasted(); });
   $("sign-out").addEventListener("click", () => {
+    hideRejoin();
     $("paste-card").classList.add("hidden");
+    document.body.classList.remove("no-league");
     inLeague = false;
     $("install-tip").classList.add("hidden");
     hideMe();
