@@ -9,7 +9,12 @@ import {store} from "./store.js";
 const $ = (id) => document.getElementById(id);
 const DESKTOP = "Syncing runs in the WaiverWire Chrome extension on a computer. Anyone in the league can sync, " +
   "and everyone sees it here.";
-const NO_LEAGUE = "Ask a league mate for an invite link to get started.";
+const NO_LEAGUE = "You're not in a league yet.";  // the paste box above says what to do
+// Invite links always open in Safari, and the home-screen app keeps its own storage apart from Safari's, so an
+// invite opened in Safari can't reach the app (Cameron, December 2026: added the app, then signed in there). So:
+// opening a link says "sign in to join" right there, and anyone signed in without a league can paste the link.
+const INVITE_RE = /(?:invite=)?([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])/;
+const installed = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone;
 
 function err(message, code) {
   const e = new Error(message);
@@ -76,6 +81,9 @@ const handlers = {
   "my-leagues": async () => {
     const r = await callApi("GET", "/ext/leagues?mine=1");
     if (!r.leagues?.length) loading(false);  // no league to load: the panel says what to do
+    inLeague = !!r.leagues?.length;
+    $("paste-card").classList.toggle("hidden", inLeague);  // no league yet: paste an invite link here
+    showInstallTip();  // only now: join first (in this browser), then add to the home screen
     return r;
   },
   "invite": (msg) => callApi("POST", "/ext/sync", {league: Number(msg.league), step: "invite"}),
@@ -231,24 +239,44 @@ async function saveMe() {
 // ---- invite links (the card is the panel's own, in Account) ----
 
 // An invite link opened: remember it (through sign-in, which leaves the page), then join once signed in.
+// -> true if it joined. Signed out: says to sign in, on the sign-in card itself (the invite waits in this browser).
 async function acceptInvite() {
   const token = store.get("invite");
-  if (!token) return;
+  if (!token) return false;
   if (!(await whoAmI())) {
-    say("Sign in to join the league you were invited to.");
-    return;
+    $("invite-banner").classList.remove("hidden");
+    $("signed-out").querySelector(".card p").textContent = "Sign in to join your league.";
+    return false;
   }
   store.remove("invite");
   try {
     const r = await callApi("POST", "/ext/sync", {step: "join", invite: token});
     store.set("league", String(r.league));
     say(`You're in ${r.name || "the league"}.`);
+    return true;
   } catch (e) {
     say(e.message, true);
+    return false;
   }
 }
 
-// ---- install tip: on every visit in a phone's browser, never in the installed app ----
+// The paste box, for someone signed in with no league (e.g. in the home-screen app, which never saw the link).
+async function joinPasted() {
+  const m = INVITE_RE.exec($("paste-url").value.trim());
+  if (!m) {
+    say("That doesn't look like an invite link. Copy the whole link a league mate sent you.", true);
+    return;
+  }
+  $("paste-join").disabled = true;
+  store.set("invite", m[1]);
+  if (await acceptInvite()) {
+    location.reload();  // load the league from the top: its status, "Which one are you?", the tabs
+    return;
+  }
+  $("paste-join").disabled = false;
+}
+
+// ---- install tip: on every visit in a phone's browser once signed in to a league, never in the installed app ----
 // The installed app (opened from its home-screen icon) is detectable; whether Safari's user already added one
 // isn't (iPhone keeps them apart), so the browser keeps showing it. "Not now" hides it until the next visit.
 
@@ -261,10 +289,10 @@ window.addEventListener("beforeinstallprompt", (e) => {  // Android Chrome: our 
 });
 
 let tipClosed = false;  // this visit only
+let inLeague = false;  // signed in and in a league (my-leagues): only then suggest installing (see NO_LEAGUE)
 
 function showInstallTip() {
-  const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
-  if (installed || tipClosed) return;
+  if (installed() || tipClosed || !inLeague) return;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);  // iPads report a Mac
   const phone = ios || (/Android/.test(navigator.userAgent) && matchMedia("(pointer: coarse)").matches);
@@ -313,7 +341,9 @@ function adaptPage() {
   $("desktop-note").textContent = DESKTOP;
   // The panel's "open your league's page on ESPN" doesn't apply on a phone.
   new MutationObserver(() => {
-    if ($("join-text").textContent === "Open your league's page on ESPN.") $("join-text").textContent = NO_LEAGUE;
+    if ($("join-text").textContent === "Open your league's page on ESPN.") {
+      $("join-text").textContent = NO_LEAGUE;
+    }
   }).observe($("join-text"), {childList: true, characterData: true, subtree: true});
   $("web-msg").addEventListener("click", () => say());
   $("who-save").addEventListener("click", saveMe);
@@ -327,7 +357,12 @@ function adaptPage() {
     closeInstallTip();
   });
   $("install-close").addEventListener("click", closeInstallTip);
+  $("paste-join").addEventListener("click", joinPasted);
+  $("paste-url").addEventListener("keydown", (e) => { if (e.key === "Enter") joinPasted(); });
   $("sign-out").addEventListener("click", () => {
+    $("paste-card").classList.add("hidden");
+    inLeague = false;
+    $("install-tip").classList.add("hidden");
     hideMe();
     loading(false);
     names.clear();
