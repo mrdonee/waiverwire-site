@@ -45,3 +45,6 @@ body.no-league #tab-chat, body.no-league #tab-trades, body.no-league #tab-facts,
 body.no-league #trades-panel, body.no-league #facts-panel, body.no-league #team-bar, body.no-league #league-bar
 { display: none !important; }
 body.no-league .league-only { display: none !important; }
+/* Account → Your leagues: room between Join another league and Leave this league */
+.row:has(> #leave) { margin-top: 14px !important; }
+#join-url { min-width: 0; }
