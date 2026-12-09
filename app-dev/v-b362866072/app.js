@@ -102,10 +102,12 @@ const handlers = {
       r = await callApi("GET", `/ext/leagues?league=${encodeURIComponent(msg.league)}`);
     } catch (e) {
       loading(false);
+      if (e.code === "join_required") offerRejoin(String(msg.league)).catch(() => {});
       hideMe();  // not a member of this one (or it can't be read): nothing to pick
       showMeLine(null);
       throw e;
     }
+    if (String(msg.league) === rejoinLeague) hideRejoin();  // a member again
     showMe(String(msg.league), r.me).catch(() => {});
     return r;
   },
@@ -248,6 +250,37 @@ async function saveMe() {
   }
 }
 
+// ---- rejoin: a league this account left itself in the last 30 days comes back without an invite ----
+
+let rejoinLeague = null;  // the league the Rejoin card is for
+
+async function offerRejoin(league) {
+  const {can_rejoin: ok} = await callApi("POST", "/ext/sync", {league: Number(league), step: "rejoin", check: true});
+  if (!ok || $("league").value.trim() !== league) return;
+  rejoinLeague = league;
+  $("rejoin-card").classList.remove("hidden");
+  $("join-text").textContent = "You're not in this league right now.";
+}
+
+function hideRejoin() {
+  rejoinLeague = null;
+  $("rejoin-card").classList.add("hidden");
+}
+
+async function doRejoin() {
+  const league = rejoinLeague;
+  if (!league) return;
+  $("rejoin-go").disabled = true;
+  try {
+    await callApi("POST", "/ext/sync", {league: Number(league), step: "rejoin"});
+    store.set("league", league);
+    location.reload();  // load it from the top: "Which one are you?", then the tabs
+  } catch (e) {
+    say(e.message, true);
+    $("rejoin-go").disabled = false;
+  }
+}
+
 // ---- invite links (the card is the panel's own, in Account) ----
 
 // An invite link opened: remember it (through sign-in, which leaves the page), then join once signed in.
@@ -358,6 +391,13 @@ function adaptPage() {
   fix.classList.add("hidden");
   fix.previousElementSibling.classList.add("hidden");  // its heading
   $("desktop-note").textContent = DESKTOP;
+  // Account sections about the open league (inviting to it, leaving it): hidden when there's no league
+  // (body.no-league). Status stays: its sync note is useful either way (its "Synced …" line is blank then).
+  for (const id of ["invite-make", "leave"]) {
+    const card = $(id).closest(".card");
+    card.classList.add("league-only");
+    if (card.previousElementSibling?.tagName === "H2") card.previousElementSibling.classList.add("league-only");
+  }
   // The panel's "open your league's page on ESPN" doesn't apply on a phone.
   // The panel's prompt card speaks for the extension (open ESPN, Join by ESPN check, Add league by syncing). On
   // the web, joining is the paste box and adding a league is the extension's job: reword, and drop those buttons.
@@ -368,8 +408,10 @@ function adaptPage() {
       "WaiverWire Chrome extension.",
   };
   new MutationObserver(() => {
-    const web = WEB_PROMPTS[$("join-text").textContent];
-    if (web) $("join-text").textContent = web;
+    const text = $("join-text").textContent;
+    const left = text === "You're not in this league yet." && rejoinLeague === $("league").value.trim();
+    const web = left ? "You're not in this league right now." : WEB_PROMPTS[text];
+    if (web && web !== text) $("join-text").textContent = web;
     const action = $("join").dataset.action;
     // only when it isn't hidden yet: changing the class is itself a change this observer sees
     if ((action === "join" || action === "add") && !$("join").classList.contains("hidden")) {
@@ -397,9 +439,12 @@ function adaptPage() {
       say("Couldn't copy. Use the link from your messages instead.", true);
     }
   });
+  $("rejoin-go").addEventListener("click", doRejoin);
+  $("league-pick").addEventListener("change", hideRejoin);
   $("paste-join").addEventListener("click", joinPasted);
   $("paste-url").addEventListener("keydown", (e) => { if (e.key === "Enter") joinPasted(); });
   $("sign-out").addEventListener("click", () => {
+    hideRejoin();
     $("paste-card").classList.add("hidden");
     document.body.classList.remove("no-league");
     inLeague = false;

@@ -2,7 +2,7 @@
 // (extension/auth.js, same exports), with a page redirect instead of the extension's identity API. The verifier waits in
 // sessionStorage across the redirect; tokens live in localStorage (store.js). The page shows server text with
 // textContent only and a strict Content-Security-Policy, so other scripts can't run here to read them. The refresh
-// token lasts 30 days and only reaches this stats API, never ESPN. Sign out revokes it.
+// token lasts 90 days and only reaches this stats API, never ESPN. Sign out revokes it.
 import {APP_URL, CLIENT_ID, COGNITO_DOMAIN, GOOGLE_SIGN_IN} from "./config.js";
 import {store} from "./store.js";
 
