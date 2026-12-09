@@ -86,6 +86,9 @@ const handlers = {
     if (!r.leagues?.length) loading(false);  // no league to load: the panel says what to do
     inLeague = !!r.leagues?.length;
     $("paste-card").classList.toggle("hidden", inLeague);  // no league yet: paste an invite link here
+    // ...and no Chat, Trades or League tabs: with no league they'd only say to open ESPN or enter a league ID
+    document.body.classList.toggle("no-league", !inLeague);
+    if (!inLeague) $("tab-sync").click();  // Account (sign out, delete account) is all there is to use
     showInstallTip();  // only now: join first (in this browser), then add to the home screen
     return r;
   },
@@ -220,6 +223,11 @@ async function saveMe() {
   $("who-save").disabled = true;
   try {
     const r = await callApi("POST", "/ext/sync", {league: Number(league), step: "owner", team: Number(team)});
+    // "My team" starts as the pick, so nobody picks twice; it can still be switched to see another team's side.
+    // A later Change moves it only if it was still on the old pick (a switch on purpose stays).
+    const myTeams = store.get("myTeams") || {};
+    const before = myTeams[league];
+    if (!before || String(before) === String(meNow?.team)) store.set("myTeams", {...myTeams, [league]: team});
     if (document.body.classList.contains("must-pick")) {  // the first pick: load the league from the top
       location.reload();
       return;
@@ -228,8 +236,9 @@ async function saveMe() {
     meNow = {...meNow, ...r};
     showMeLine(meNow);
     say(`Thanks, ${r.owner || "you're set"}.`);
-    if (!$("my-team").value && [...$("my-team").options].some((o) => o.value === team)) {
-      $("my-team").value = team;  // a starting point for "My team"; it can still be switched
+    if (store.get("myTeams")?.[league] === team && $("my-team").value !== team &&
+        [...$("my-team").options].some((o) => o.value === team)) {
+      $("my-team").value = team;  // show it now, the way the panel does when "My team" changes
       $("my-team").dispatchEvent(new Event("change"));
     }
   } catch (e) {
@@ -383,6 +392,7 @@ function adaptPage() {
     try {
       await navigator.clipboard.writeText(`${APP_URL}?invite=${store.get("invite")}`);
       $("invite-copy-token").textContent = "Copied";
+      setTimeout(() => { $("invite-copy-token").textContent = "Copy invite"; }, 2000);
     } catch {
       say("Couldn't copy. Use the link from your messages instead.", true);
     }
@@ -391,6 +401,7 @@ function adaptPage() {
   $("paste-url").addEventListener("keydown", (e) => { if (e.key === "Enter") joinPasted(); });
   $("sign-out").addEventListener("click", () => {
     $("paste-card").classList.add("hidden");
+    document.body.classList.remove("no-league");
     inLeague = false;
     $("install-tip").classList.add("hidden");
     hideMe();
