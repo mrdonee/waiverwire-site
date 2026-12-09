@@ -77,8 +77,10 @@ const handlers = {
               "Chrome extension on a computer.");
   },
   "leave": async (msg) => {
+    const name = [...$("league-pick").options].find((o) => o.value === String(msg.league))?.textContent;
     const r = await callApi("POST", "/ext/sync", {league: Number(msg.league), step: "leave"});
     if (store.get("league") === String(msg.league)) store.remove("league");
+    if (r.left) showRejoin(String(msg.league), name);  // the undo, whichever league the panel opens next
     return r;
   },
   "my-leagues": async () => {
@@ -102,7 +104,6 @@ const handlers = {
       r = await callApi("GET", `/ext/leagues?league=${encodeURIComponent(msg.league)}`);
     } catch (e) {
       loading(false);
-      if (e.code === "join_required") offerRejoin(String(msg.league)).catch(() => {});
       hideMe();  // not a member of this one (or it can't be read): nothing to pick
       showMeLine(null);
       throw e;
@@ -254,14 +255,12 @@ async function saveMe() {
 
 let rejoinLeague = null;  // the league the Rejoin card is for
 
-// Right after leaving, the league is still the open one, so its status says "not a member": the server says
-// whether this is an undo (a leave in the last hour). Closing the app or switching leagues ends the offer.
-async function offerRejoin(league) {
-  const {can_rejoin: ok} = await callApi("POST", "/ext/sync", {league: Number(league), step: "rejoin", check: true});
-  if (!ok || $("league").value.trim() !== league) return;
+// Shown the moment a leave succeeds, whichever league the panel opens next; closing the app or picking another
+// league ends it. The server allows the undo for an hour after the leave (members.can_rejoin).
+function showRejoin(league, name) {
   rejoinLeague = league;
+  $("rejoin-text").textContent = `You left ${name || "this league"}. Left by accident?`;
   $("rejoin-card").classList.remove("hidden");
-  $("join-text").textContent = "You're not in this league right now.";
 }
 
 function hideRejoin() {
@@ -314,19 +313,20 @@ async function acceptInvite() {
 }
 
 // The paste box, for someone signed in with no league (e.g. in the home-screen app, which never saw the link).
-async function joinPasted() {
-  const m = INVITE_RE.exec($("paste-url").value.trim());
+// Also Account → Your leagues → Join another league, for a second league (input join-url, button join-go).
+async function joinPasted(input = "paste-url", button = "paste-join") {
+  const m = INVITE_RE.exec($(input).value.trim());
   if (!m) {
     say("That doesn't look like an invite link. Copy the whole link a league mate sent you.", true);
     return;
   }
-  $("paste-join").disabled = true;
+  $(button).disabled = true;
   store.set("invite", m[1]);
   if (await acceptInvite()) {
     location.reload();  // load the league from the top: its status, "Which one are you?", the tabs
     return;
   }
-  $("paste-join").disabled = false;
+  $(button).disabled = false;
 }
 
 // ---- install tip: on every visit in a phone's browser once signed in to a league, never in the installed app ----
@@ -443,8 +443,10 @@ function adaptPage() {
   });
   $("rejoin-go").addEventListener("click", doRejoin);
   $("league-pick").addEventListener("change", hideRejoin);
-  $("paste-join").addEventListener("click", joinPasted);
+  $("paste-join").addEventListener("click", () => joinPasted());
   $("paste-url").addEventListener("keydown", (e) => { if (e.key === "Enter") joinPasted(); });
+  $("join-go").addEventListener("click", () => joinPasted("join-url", "join-go"));
+  $("join-url").addEventListener("keydown", (e) => { if (e.key === "Enter") joinPasted("join-url", "join-go"); });
   $("sign-out").addEventListener("click", () => {
     hideRejoin();
     $("paste-card").classList.add("hidden");
