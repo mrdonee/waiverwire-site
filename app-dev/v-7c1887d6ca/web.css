@@ -45,3 +45,10 @@ body.no-league #tab-chat, body.no-league #tab-trades, body.no-league #tab-facts,
 body.no-league #trades-panel, body.no-league #facts-panel, body.no-league #team-bar, body.no-league #league-bar
 { display: none !important; }
 body.no-league .league-only { display: none !important; }
+/* Account → Your leagues: room between Join another league and Leave this league */
+.row:has(> #leave) { margin-top: 14px !important; padding-top: 12px; border-top: 1px solid var(--border); }
+#join-url { min-width: 0; }
+/* a card's dismiss × in its top right corner (the Rejoin card) */
+#rejoin-card { position: relative; padding-right: 40px; }
+button.link.card-close { position: absolute; top: 6px; right: 8px; min-height: 0; padding: 4px 8px; font-size: 20px;
+              line-height: 1; color: var(--muted); }

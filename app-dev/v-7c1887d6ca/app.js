@@ -313,19 +313,20 @@ async function acceptInvite() {
 }
 
 // The paste box, for someone signed in with no league (e.g. in the home-screen app, which never saw the link).
-async function joinPasted() {
-  const m = INVITE_RE.exec($("paste-url").value.trim());
+// Also Account → Your leagues → Join another league, for a second league (input join-url, button join-go).
+async function joinPasted(input = "paste-url", button = "paste-join") {
+  const m = INVITE_RE.exec($(input).value.trim());
   if (!m) {
     say("That doesn't look like an invite link. Copy the whole link a league mate sent you.", true);
     return;
   }
-  $("paste-join").disabled = true;
+  $(button).disabled = true;
   store.set("invite", m[1]);
   if (await acceptInvite()) {
     location.reload();  // load the league from the top: its status, "Which one are you?", the tabs
     return;
   }
-  $("paste-join").disabled = false;
+  $(button).disabled = false;
 }
 
 // ---- install tip: on every visit in a phone's browser once signed in to a league, never in the installed app ----
@@ -441,9 +442,12 @@ function adaptPage() {
     }
   });
   $("rejoin-go").addEventListener("click", doRejoin);
+  $("rejoin-close").addEventListener("click", hideRejoin);
   $("league-pick").addEventListener("change", hideRejoin);
-  $("paste-join").addEventListener("click", joinPasted);
+  $("paste-join").addEventListener("click", () => joinPasted());
   $("paste-url").addEventListener("keydown", (e) => { if (e.key === "Enter") joinPasted(); });
+  $("join-go").addEventListener("click", () => joinPasted("join-url", "join-go"));
+  $("join-url").addEventListener("keydown", (e) => { if (e.key === "Enter") joinPasted("join-url", "join-go"); });
   $("sign-out").addEventListener("click", () => {
     hideRejoin();
     $("paste-card").classList.add("hidden");
