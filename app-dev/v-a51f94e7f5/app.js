@@ -85,6 +85,8 @@ const handlers = {
     const r = await callApi("GET", "/ext/leagues?mine=1");
     if (!r.leagues?.length) loading(false);  // no league to load: the panel says what to do
     inLeague = !!r.leagues?.length;
+    // a league left recently, rejoinable without an invite: offer it, wherever this account opens the app
+    if (!inLeague && r.rejoinable?.length) showRejoin(String(r.rejoinable[0].league), r.rejoinable[0].name);
     $("paste-card").classList.toggle("hidden", inLeague);  // no league yet: paste an invite link here
     // ...and no Chat, Trades or League tabs: with no league they'd only say to open ESPN or enter a league ID
     document.body.classList.toggle("no-league", !inLeague);
@@ -257,9 +259,14 @@ let rejoinLeague = null;  // the league the Rejoin card is for
 async function offerRejoin(league) {
   const {can_rejoin: ok} = await callApi("POST", "/ext/sync", {league: Number(league), step: "rejoin", check: true});
   if (!ok || $("league").value.trim() !== league) return;
-  rejoinLeague = league;
-  $("rejoin-card").classList.remove("hidden");
+  showRejoin(league);
   $("join-text").textContent = "You're not in this league right now.";
+}
+
+function showRejoin(league, name) {
+  rejoinLeague = league;
+  $("rejoin-text").textContent = `You left ${name || "this league"}. You can rejoin it for 30 days after leaving.`;
+  $("rejoin-card").classList.remove("hidden");
 }
 
 function hideRejoin() {
@@ -391,6 +398,13 @@ function adaptPage() {
   fix.classList.add("hidden");
   fix.previousElementSibling.classList.add("hidden");  // its heading
   $("desktop-note").textContent = DESKTOP;
+  // Account sections about the open league (inviting to it, leaving it): hidden when there's no league
+  // (body.no-league). Status stays: its sync note is useful either way (its "Synced …" line is blank then).
+  for (const id of ["invite-make", "leave"]) {
+    const card = $(id).closest(".card");
+    card.classList.add("league-only");
+    if (card.previousElementSibling?.tagName === "H2") card.previousElementSibling.classList.add("league-only");
+  }
   // The panel's "open your league's page on ESPN" doesn't apply on a phone.
   // The panel's prompt card speaks for the extension (open ESPN, Join by ESPN check, Add league by syncing). On
   // the web, joining is the paste box and adding a league is the extension's job: reword, and drop those buttons.

@@ -44,3 +44,4 @@ body.loading-league #signed-in, body.loading-league #team-bar { display: none !i
 body.no-league #tab-chat, body.no-league #tab-trades, body.no-league #tab-facts, body.no-league #chat-panel,
 body.no-league #trades-panel, body.no-league #facts-panel, body.no-league #team-bar, body.no-league #league-bar
 { display: none !important; }
+body.no-league .league-only { display: none !important; }
