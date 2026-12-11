@@ -180,6 +180,7 @@ async function showMe(league, me, changing = false) {
   meLeague = league;
   meNow = me;
   showMeLine(me);
+  fillMyTeam(league, me.team);
   const card = $("who-card");
   const required = !me.owner;
   if (!required && !me.removal && !changing) {
@@ -212,6 +213,21 @@ async function showMe(league, me, changing = false) {
     select.add(o);
   }
   if (me.team && !taken.has(String(me.team))) select.value = String(me.team);
+}
+
+// "My team" is kept per device; who you are is on the server. On a device where My team was never set for this
+// league (the name was picked elsewhere), start it at your own team. A team chosen here is never overwritten.
+function fillMyTeam(league, team) {
+  if (!team) return;
+  const myTeams = store.get("myTeams") || {};
+  if (myTeams[league]) return;
+  store.set("myTeams", {...myTeams, [league]: String(team)});
+  const select = $("my-team");
+  if ($("league").value.trim() === league && !select.value &&
+      [...select.options].some((o) => o.value === String(team))) {
+    select.value = String(team);
+    select.dispatchEvent(new Event("change"));  // the panel saves it and loads that team's view
+  }
 }
 
 function hideMe() {
@@ -392,7 +408,7 @@ function adaptPage() {
   const fix = $("resync-year").closest(".card");
   fix.classList.add("hidden");
   fix.previousElementSibling.classList.add("hidden");  // its heading
-  $("desktop-note").textContent = DESKTOP;
+  // desktop-note's text (with the store link) is in the page itself (web/build.py)
   // Account sections about the open league (inviting to it, leaving it): hidden when there's no league
   // (body.no-league). Status stays: its sync note is useful either way (its "Synced …" line is blank then).
   for (const id of ["invite-make", "leave"]) {
@@ -477,5 +493,7 @@ function adaptPage() {
   await acceptInvite();
   if (await whoAmI()) loading(true);  // signed in: hold the tabs until the league's status is in
   await import("./panel.js");
+  // Get the server ready for a question while the person reads and types (handler.warm_up): fire and forget.
+  if (await whoAmI()) setTimeout(() => callApi("GET", "/ext/leagues?warm=1").catch(() => {}), 1500);
   showInstallTip();
 })();
