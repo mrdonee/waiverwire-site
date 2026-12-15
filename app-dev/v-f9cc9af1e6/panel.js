@@ -633,6 +633,7 @@ function clearLeagueView() {
   recapShown = null;
   $("invite-result").classList.add("hidden");  // a link is for one league
   $("invite-url").value = "";
+  $("leave-confirm").classList.add("hidden");  // its "Leave <league>?" names the league it was opened for
   tradesShown = null;
   for (const id of ["trades-about", "error", "last-sync"]) $(id).textContent = "";
   $("join-bar").classList.add("hidden");
