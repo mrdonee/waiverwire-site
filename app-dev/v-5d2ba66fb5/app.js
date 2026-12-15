@@ -3,6 +3,7 @@
 import {callApi} from "./api.js";
 import {finishSignIn, signIn, signOut, whoAmI} from "./auth.js";
 import {APP_URL} from "./config.js";
+import {leagueFromUrl} from "./league_url.js";
 import {installChrome} from "./shim.js";
 import {store} from "./store.js";
 
@@ -329,20 +330,60 @@ async function acceptInvite() {
 }
 
 // The paste box, for someone signed in with no league (e.g. in the home-screen app, which never saw the link).
-// Also Account → Your leagues → Join another league, for a second league (input join-url, button join-go).
+// One box for both ways in (and Account → Your leagues → Join or add another league: input join-url, button
+// join-go): an invite link joins its league; an ESPN league link or ID adds or joins that league if it's public on
+// ESPN (sync step add_public: the server syncs it, docs/public-espn-plan.md). A Sleeper link can slot in here.
 async function joinPasted(input = "paste-url", button = "paste-join") {
-  const m = INVITE_RE.exec($(input).value.trim());
-  if (!m) {
-    say("That doesn't look like an invite link. Copy the whole link a league mate sent you.", true);
+  const text = $(input).value.trim();
+  const espn = leagueFromUrl(text) || (/^\d{1,12}$/.test(text) ? text : null);
+  const invite = espn ? null : INVITE_RE.exec(text);
+  if (!espn && !invite) {
+    say("Paste an invite link from a league mate, or your ESPN league's link or ID.", true);
     return;
   }
   $(button).disabled = true;
-  store.set("invite", m[1]);
-  if (await acceptInvite()) {
-    location.reload();  // load the league from the top: its status, "Which one are you?", the tabs
-    return;
+  if (espn) {
+    await addLeague(espn);
+  } else {
+    store.set("invite", invite[1]);
+    if (await acceptInvite()) {
+      location.reload();  // load the league from the top: its status, "Which one are you?", the tabs
+      return;
+    }
   }
   $(button).disabled = false;
+}
+
+// A public ESPN league: joined at once if it's already in WaiverWire, else the server starts loading it.
+async function addLeague(id) {
+  try {
+    const r = await callApi("POST", "/ext/sync", {league: Number(id), step: "add_public"});
+    store.set("league", String(r.league));
+    if (r.adding) store.set("adding", String(r.league));
+    location.reload();
+  } catch (e) {
+    say(e.message, true);
+  }
+}
+
+// While the server loads a just-added league: a note instead of the tabs, checking every few seconds; the league
+// opens once its current season is in (its status answers). Past seasons keep loading behind it.
+async function watchAdding() {
+  const league = store.get("adding");
+  if (!league) return;
+  document.body.classList.add("adding-league");
+  $("adding-note").textContent = "Adding your league from ESPN… The current season takes a minute or two, then " +
+    "past seasons fill in.";
+  $("adding-note").classList.remove("hidden");
+  for (let i = 0; i < 100; i++) {  // about 8 minutes, then give up quietly (the next open checks again)
+    await new Promise((r) => setTimeout(r, 5000));
+    try {
+      await callApi("GET", `/ext/leagues?league=${encodeURIComponent(league)}`);
+      store.remove("adding");
+      location.reload();
+      return;
+    } catch { /* not in yet */ }
+  }
 }
 
 // ---- install tip: on every visit in a phone's browser once signed in to a league, never in the installed app ----
@@ -493,6 +534,7 @@ function adaptPage() {
   await acceptInvite();
   if (await whoAmI()) loading(true);  // signed in: hold the tabs until the league's status is in
   await import("./panel.js");
+  watchAdding().catch(() => {});
   // Get the server ready for a question while the person reads and types (handler.warm_up): fire and forget.
   if (await whoAmI()) setTimeout(() => callApi("GET", "/ext/leagues?warm=1").catch(() => {}), 1500);
   showInstallTip();
