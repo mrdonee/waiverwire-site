@@ -52,3 +52,6 @@ body.no-league .league-only { display: none !important; }
 #rejoin-card { position: relative; padding-right: 40px; }
 button.link.card-close { position: absolute; top: 6px; right: 8px; min-height: 0; padding: 4px 8px; font-size: 20px;
               line-height: 1; color: var(--muted); }
+/* a league the server is still adding (app.js watchAdding): the note, not the tabs */
+body.adding-league #signed-in, body.adding-league #team-bar, body.adding-league #paste-card,
+body.adding-league #web-loading, body.adding-league #error, body.adding-league #join-bar { display: none !important; }
