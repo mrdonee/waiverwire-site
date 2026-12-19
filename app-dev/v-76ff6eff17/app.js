@@ -3,7 +3,7 @@
 import {callApi} from "./api.js";
 import {finishSignIn, signIn, signOut, whoAmI} from "./auth.js";
 import {APP_URL} from "./config.js";
-import {leagueFromUrl} from "./league_url.js";
+import {leagueFromUrl, sleeperFromUrl} from "./league_url.js";
 import {installChrome} from "./shim.js";
 import {store} from "./store.js";
 
@@ -193,9 +193,9 @@ async function showMe(league, me, changing = false) {
   $("who-text").textContent = required
     ? "Which one are you? Pick your name to use this league. It keeps you in it each season."
     : changing ? "Which one are you?"
-    : `${me.owner} isn't in this league's latest season on ESPN, so you'll be removed on ` +
+    : `${me.owner} isn't in this league's latest season, so you'll be removed on ` +
       `${new Date(me.removal).toLocaleDateString([], {month: "short", day: "numeric"})}. ` +
-      "Switched ESPN accounts? Pick your name again.";
+      "Switched accounts? Pick your name again.";
   $("who-hint").classList.toggle("hidden", !required);
   $("who-cancel").classList.toggle("hidden", !changing);
   const select = $("who-pick");
@@ -332,18 +332,21 @@ async function acceptInvite() {
 // The paste box, for someone signed in with no league (e.g. in the home-screen app, which never saw the link).
 // One box for both ways in (and Account → Your leagues → Join or add another league: input join-url, button
 // join-go): an invite link joins its league; an ESPN league link or ID adds or joins that league if it's public on
-// ESPN (sync step add_public: the server syncs it, docs/public-espn-plan.md). A Sleeper link can slot in here.
+// ESPN, and a Sleeper link or ID any Sleeper league (sync step add_public: the server syncs it,
+// docs/public-espn-plan.md, docs/sleeper-plan.md).
 async function joinPasted(input = "paste-url", button = "paste-join") {
   const text = $(input).value.trim();
-  const espn = leagueFromUrl(text) || (/^\d{1,12}$/.test(text) ? text : null);
-  const invite = espn ? null : INVITE_RE.exec(text);
-  if (!espn && !invite) {
-    say("Paste an invite link from a league mate, or your ESPN league's link or ID.", true);
+  // Sleeper's IDs (15-20 digits) stay text: a JavaScript number would round them
+  const sleeper = sleeperFromUrl(text) || (/^\d{15,20}$/.test(text) ? text : null);
+  const espn = sleeper ? null : leagueFromUrl(text) || (/^\d{1,12}$/.test(text) ? Number(text) : null);
+  const invite = espn || sleeper ? null : INVITE_RE.exec(text);
+  if (!espn && !sleeper && !invite) {
+    say("Paste an invite link from a league mate, or your ESPN or Sleeper league's link or ID.", true);
     return;
   }
   $(button).disabled = true;
-  if (espn) {
-    await addLeague(espn);
+  if (espn || sleeper) {
+    await addLeague(sleeper || Number(espn));
   } else {
     store.set("invite", invite[1]);
     if (await acceptInvite()) {
@@ -354,10 +357,11 @@ async function joinPasted(input = "paste-url", button = "paste-join") {
   $(button).disabled = false;
 }
 
-// A public ESPN league: joined at once if it's already in WaiverWire, else the server starts loading it.
+// A public ESPN league or a Sleeper league: joined at once if it's already in WaiverWire, else the server starts
+// loading it. id: an ESPN ID (a number), or a Sleeper ID as text; the answer's league is WaiverWire's own ID.
 async function addLeague(id) {
   try {
-    const r = await callApi("POST", "/ext/sync", {league: Number(id), step: "add_public"});
+    const r = await callApi("POST", "/ext/sync", {league: id, step: "add_public"});
     store.set("league", String(r.league));
     if (r.adding) store.set("adding", String(r.league));
     location.reload();
@@ -372,7 +376,7 @@ async function watchAdding() {
   const league = store.get("adding");
   if (!league) return;
   document.body.classList.add("adding-league");
-  $("adding-note").textContent = "Adding your league from ESPN… The current season takes a minute or two, then " +
+  $("adding-note").textContent = "Adding your league… The current season takes a minute or two, then " +
     "past seasons fill in.";
   $("adding-note").classList.remove("hidden");
   for (let i = 0; i < 100; i++) {  // about 8 minutes, then give up quietly (the next open checks again)
