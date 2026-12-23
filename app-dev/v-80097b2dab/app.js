@@ -92,6 +92,8 @@ const handlers = {
   },
   "invite": (msg) => callApi("POST", "/ext/sync", {league: Number(msg.league), step: "invite"}),
   "update-now": (msg) => callApi("POST", "/ext/sync", {league: Number(msg.league), step: "update_now"}),
+  "fix-season": (msg) => callApi("POST", "/ext/sync", {league: Number(msg.league), step: "fix_season",
+                                                       year: Number(msg.year)}),
   "ask": (msg) => callApi("POST", "/ext/ask", {question: msg.question, league: Number(msg.league),
                                               history: Array.isArray(msg.history) ? msg.history.slice(-3) : [],
                                               ...(msg.team ? {team: Number(msg.team)} : {})}),
@@ -199,10 +201,7 @@ document.addEventListener("visibilitychange", () => {
 // ---- the page: the panel's markup, adjusted for the web ----
 
 function adaptPage() {
-  // Fix a season reloads a season through ESPN, which only the extension can do
-  const fix = $("resync-year").closest(".card");
-  fix.classList.add("hidden");
-  fix.previousElementSibling.classList.add("hidden");  // its heading
+  // (Fix a season shows only for leagues the server syncs: panel.js showUpdate)
   $("install-go").addEventListener("click", async () => {
     installEvent?.prompt();
     closeInstallTip();
