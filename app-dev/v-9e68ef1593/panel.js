@@ -31,7 +31,8 @@ function day(value) {
 // The prompt card at the top: what to do next, with one button, for the states that stop everything else.
 // code -> [text (or a function of the error), button label, action]; no label: just the text
 const PROMPTS = {
-  no_league: ["Open your league's page on ESPN or Sleeper.", "", ""],
+  no_league: [() => WEB ? "You're not in a league yet. Paste an invite link, or your league's link or ID, below."
+    : "Open your league's page on ESPN or Sleeper, or paste an invite link or your league's link below.", "", ""],
   not_synced_sleeper: ["This Sleeper league isn't in WaiverWire yet.", "Add league", "add-sleeper"],
   not_synced: ["This league isn't in WaiverWire yet.", "Add league", "add"],
   join_required: ["You're not in this league yet.", "Join", "join"],
@@ -53,17 +54,55 @@ function showPrompt(code, e) {
   if (!p) return;
   const adding = code === "not_synced" && syncing;  // the first sync is running: say so, no second button
   const text = typeof p[0] === "function" ? p[0](e) : p[0];
-  $("join-text").textContent = adding ? "Adding this league… The Sync tab shows how long it'll take." : text;
+  $("join-text").textContent = adding ? "Adding this league… The Account tab shows how long it'll take." : text;
   $("join").textContent = p[1];
   $("join").dataset.action = p[2];
   $("join").classList.toggle("hidden", adding || !p[1]);
 }
 
+// ---- the message line under the header: a note goes by itself after a few seconds; an error, or a note with an
+// action (Undo), stays until it's tapped or replaced ----
+let sayTimer = null;
+function say(text, error = false, action = null) {
+  clearTimeout(sayTimer);
+  const el = $("msg");
+  el.textContent = text || "";
+  if (text && action) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "link";
+    b.textContent = action.label;
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      say();
+      action.run();
+    });
+    el.append(" ", b);
+  }
+  el.classList.toggle("error", !!error);
+  el.classList.toggle("hidden", !text);
+  el.title = error ? "Tap to close" : "";
+  if (text && !error && !action) sayTimer = setTimeout(() => say(), 4000);
+}
+$("msg").addEventListener("click", () => say());
+globalThis.appSay = say;  // the web app's own notes (web/app.js: an invite link opened, a sign-in that failed)
+
+// "Loading your league…" instead of the tabs until the open league's status is in, so nothing shows before
+// "Which one are you?" when it's needed (showMe ends it). A safety timer lets it go if no answer comes.
+let loadingTimer = null;
+function loading(on) {
+  clearTimeout(loadingTimer);
+  document.body.classList.toggle("loading-league", on);
+  if (on) loadingTimer = setTimeout(() => loading(false), 10_000);
+}
+
 function showError(e) {
+  if (e?.code === "pick_owner") return;  // "Which one are you?" is already asking (showMe)
   // A state with a next step (no league, not added yet, not a member) gets the prompt card, not a raw message.
   showPrompt(e?.code, e);
-  $("error").dataset.code = e?.code || "";  // loadTeams clears the prompt once the league is readable
-  $("error").textContent = e && !PROMPTS[e.code] ? e.message || String(e) : "";
+  $("join-bar").dataset.code = e?.code || "";  // loadTeams clears the prompt once the league is readable
+  if (e && !PROMPTS[e.code]) say(e.message || String(e), true);
+  else if ($("msg").classList.contains("error")) say();  // an old error goes; a note (or an Undo) stays
 }
 
 // ESPN's league IDs, or WaiverWire's own for a Sleeper league (backend/sleeper.py: 14-15 digits, exact in JavaScript).
@@ -75,7 +114,7 @@ function league() {
     throw err;
   }
   if (!/^\d{1,15}$/.test(v)) {
-    const err = new Error("Open your league's page on ESPN or Sleeper, or paste its link in the Sync tab.");
+    const err = new Error("Open your league's page on ESPN or Sleeper, or paste its link in the Account tab.");
     err.code = "no_league";
     throw err;
   }
@@ -125,7 +164,9 @@ async function render() {
   for (const id of ["signed-out", "signed-out-head"]) $(id).classList.toggle("hidden", !!me);
   for (const id of ["signed-in", "signed-in-head", "sign-out", "team-bar"]) $(id).classList.toggle("hidden", !me);
   if (!me) for (const id of ["league-bar", "join-bar", "history-note"]) $(id).classList.add("hidden");
+  if (!me) loading(false);
   if (me) {
+    if ($("league").value.trim()) loading(true);  // until the league's status is in (showMe ends it)
     $("email").textContent = me.email || "(unknown)";
     send("panel-opened").catch(() => {});  // background decides: full sync, player refresh, or nothing
     loadTeams().catch((e) => { if (e.code) showError(e); });
@@ -178,6 +219,13 @@ $("delete-yes").addEventListener("click", async () => {
 function resetPanel() {
   syncing = false;
   myLeagues = null;
+  hideMe();
+  showMeLine(null);
+  say();
+  loading(false);
+  addingLeague = null;
+  showAdding();
+  document.body.classList.remove("no-league");
   clearLeagueView();
   $("league").value = "";
   $("league-pick").textContent = "";
@@ -519,7 +567,7 @@ async function loadTeams() {
     cache.trades.set(key, r);
   }
   // The league is readable now (e.g. the first sync just claimed it): clear any Join prompt or "not synced" note.
-  if (!$("join-bar").classList.contains("hidden") || PROMPTS[$("error").dataset.code]) showError();
+  if (!$("join-bar").classList.contains("hidden") || PROMPTS[$("join-bar").dataset.code]) showError();
   return fillTeams(cache.trades.get(key).teams || []);
 }
 
@@ -614,7 +662,7 @@ function showSync(state) {
   $("sync-status").textContent = state.text;
   $("sync-status").classList.toggle("error", !!state.error);
   applyControls();
-  if (was !== syncing && $("error").dataset.code === "not_synced") showPrompt("not_synced");  // "Adding…" or back
+  if (was !== syncing && $("join-bar").dataset.code === "not_synced") showPrompt("not_synced");  // "Adding…" or back
 }
 
 // The open league's last full sync and player refresh, by any member (from /leagues). Blank for a league this
@@ -626,10 +674,33 @@ function showTimes(status) {
   const full = ms(status?.synced_at);
   const players = ms(status?.refreshed_at);
   const latest = Math.max(full || 0, players || 0) || null;
-  // a league the server just started syncing (added a moment ago) has no time yet: it's being updated now
+  // a league the server just started syncing (added a moment ago) has no time yet: it's being updated now, and
+  // the status is asked again until the first sync is in
   const first = !latest && status?.synced_by === "server";
   $("last-sync").textContent = status ? (first ? "Updating now…" : `Updated ${ago(latest)}`) : "";
+  if (first) recheckTimes(String(status.league));
   $("last-sync").title = status ? `Full sync ${ago(full)} · players ${ago(players)}` : "";
+}
+
+// "Updating now…": the status again every 5 seconds, for up to 5 minutes, while that league stays open.
+let rechecking = null;
+async function recheckTimes(id) {
+  if (rechecking === id) return;
+  rechecking = id;
+  try {
+    for (let i = 0; i < 60 && $("league").value.trim() === id; i++) {
+      await new Promise((ok) => setTimeout(ok, 5000));
+      if ($("league").value.trim() !== id) break;
+      let status;
+      try { status = await send("status", {league: id}); } catch { continue; }
+      if (status.synced_at || status.refreshed_at) {
+        showTimes(status);
+        break;
+      }
+    }
+  } finally {
+    rechecking = null;
+  }
 }
 
 // Everything shown for one league, emptied (a switch, a leave, or sign-out), so nothing of the last one lingers.
@@ -646,7 +717,7 @@ function clearLeagueView() {
   $("invite-url").value = "";
   $("leave-confirm").classList.add("hidden");  // its "Leave <league>?" names the league it was opened for
   tradesShown = null;
-  for (const id of ["trades-about", "error", "last-sync"]) $(id).textContent = "";
+  for (const id of ["trades-about", "last-sync"]) $(id).textContent = "";
   $("join-bar").classList.add("hidden");
   $("team-bar").classList.add("unset");
   $("power-title").textContent = "Power rankings";
@@ -657,7 +728,9 @@ function clearLeagueView() {
 // the Join prompt, from loadTeams' join_required).
 function leagueChanged() {
   clearLeagueView();
-  if (showAdding()) return;  // the league being added: its note until it's in (addSleeper opens it then)
+  if (showAdding()) return;  // the league being added: its note until it's in (watchAdding opens it then)
+  loading(true);  // until its status is in (showMe ends it)
+  showUpdate(null);
   watching = null;
   $("plan-status").textContent = "";
   showPlan(null);
@@ -669,67 +742,105 @@ function leagueChanged() {
   if (!$("trades-panel").classList.contains("hidden")) showTrades().catch(() => {});
 }
 
-$("league").addEventListener("change", () => {
-  const v = $("league").value.trim();
-  // A Sleeper link or ID (16-20 digits; WaiverWire's own IDs are 14-15): the server adds the league (addSleeper).
-  // Kept as text: Sleeper's IDs are too big for a JavaScript number.
-  const sleeper = sleeperFromUrl(v) || (/^\d{16,20}$/.test(v) ? v : null);
-  if (sleeper) {
-    addSleeper(sleeper).catch(showError);
-    return;
+// ---- Join or add a league (the Account tab's box), the same in the extension and the web app ----
+// An invite link joins its league; a Sleeper link or ID adds or joins that league (the server syncs it: sync step
+// add_public); an ESPN link or ID opens that league here in the extension (Join, or Add league if it's new: the
+// extension syncs it), and on the web app is added or joined if it's public on ESPN (add_public).
+const INVITE_RE = /(?:invite=)?([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])/;
+const ASK_PASTE = "Paste an invite link from a league mate, or your ESPN or Sleeper league's link or ID.";
+
+async function joinPasted() {
+  const text = $("join-url").value.trim();
+  // Sleeper's IDs (16-20 digits) stay text: a JavaScript number would round them. WaiverWire's own are 14-15.
+  const sleeper = sleeperFromUrl(text) || (/^\d{16,20}$/.test(text) ? text : null);
+  const espn = sleeper ? null : leagueFromUrl(text) || (/^\d{1,12}$/.test(text) ? text : null);
+  const invite = espn || sleeper ? null : INVITE_RE.exec(text);
+  if (!espn && !sleeper && !invite) return say(ASK_PASTE, true);
+  showError();
+  $("join-go").disabled = true;
+  try {
+    if (invite) await joinInvite(invite[1]);
+    else if (sleeper || WEB) await addPublic(sleeper || Number(espn));
+    else await openLeague(String(espn));
+    $("join-url").value = "";
+  } catch (e) {
+    say(e.message, true);
+  } finally {
+    $("join-go").disabled = false;
   }
-  $("league").value = leagueFromUrl(v) || v;  // an ESPN league link works too
-  chrome.storage.local.set({league: $("league").value});
+}
+
+$("join-go").addEventListener("click", () => joinPasted());
+$("join-url").addEventListener("keydown", (e) => { if (e.key === "Enter") joinPasted(); });
+
+// Opens a league: the one to keep synced from now on, then its tabs (or its Join / Add prompt).
+async function openLeague(id) {
+  $("league").value = id;
+  await chrome.storage.local.set({league: id});
   leagueChanged();
-});
+}
 
-// A Sleeper league pasted in the League ID box: the server adds it (or joins it, if it's already in WaiverWire) and
-// syncs it itself (sync step add_public), as in the phone app. A new one opens once its current season is in.
+async function joinInvite(token) {
+  const r = await send("join-invite", {token});
+  await openLeague(String(r.league));
+  say(`You're in ${r.name || "the league"}.`);
+}
+
+// A Sleeper league (its ID as text), or on the web app an ESPN one: the server adds it, or joins it if it's
+// already in WaiverWire, and syncs it itself. A new one opens once its current season is in (watchAdding).
+async function addPublic(id) {
+  const r = await send("add-public", {league: id});
+  const league = String(r.league);
+  $("league").value = league;
+  await chrome.storage.local.set({league, ...(r.adding ? {adding: league} : {})});
+  if (r.adding) watchAdding(league).catch(() => {});
+  else leagueChanged();
+}
+
 const ADDING = "Adding your league… This usually takes under a minute, then past seasons fill in.";
-let addingLeague = null;  // the league the server is adding now (addSleeper), until its current season is in
+let addingLeague = null;  // the league the server is adding now, until its current season is in
 
-// The adding note belongs to the league being added: shown while it's open, gone while another league is.
+// The adding note belongs to the league being added: shown (instead of the tabs) while it's open, gone while
+// another league is.
 function showAdding() {
-  const here = addingLeague && $("league").value.trim() === addingLeague;
-  if (here) $("sync-status").textContent = ADDING;
-  else if ($("sync-status").textContent === ADDING) $("sync-status").textContent = "";
+  const here = !!addingLeague && $("league").value.trim() === addingLeague;
+  $("adding-note").textContent = here ? ADDING : "";
+  $("adding-note").classList.toggle("hidden", !here);
+  document.body.classList.toggle("adding-league", here);
   return here;
 }
 
-async function addSleeper(id) {
-  const before = $("league").value;
-  $("league").value = "";
-  $("sync-status").textContent = "Adding your league…";
-  let r;
+// Checks every 5 seconds until the league's status answers, for about 8 minutes (then the next open tries again:
+// "adding" is kept until it's in). It opens then if it's still the open league.
+async function watchAdding(league) {
+  if (addingLeague === league) return;
+  addingLeague = league;
+  clearLeagueView();
+  loading(false);
+  showAdding();
+  for (let i = 0; i < 100; i++) {
+    await new Promise((ok) => setTimeout(ok, 5000));
+    try {
+      await send("status", {league});
+      await chrome.storage.local.remove("adding");
+      break;
+    } catch { /* not in yet */ }
+  }
+  addingLeague = null;
+  const here = $("league").value.trim() === league;
+  showAdding();
+  if (here) leagueChanged();
+}
+
+// ---- undo a leave: "You left … Undo", for the hour the server allows it (members.can_rejoin) ----
+async function rejoin(id, name) {
   try {
-    r = await send("add-public", {league: id});
+    await send("rejoin", {league: id});
+    await openLeague(id);
+    say(`You're back in ${name || "the league"}.`);
   } catch (e) {
-    $("league").value = before === id ? "" : before;
-    $("sync-status").textContent = "";
-    throw e;
+    say(e.message, true);
   }
-  const league = String(r.league);
-  $("league").value = league;
-  await chrome.storage.local.set({league});
-  if (r.adding) {
-    clearLeagueView();
-    addingLeague = league;
-    showAdding();
-    for (let i = 0; i < 100; i++) {  // about 8 minutes, then open it anyway (it may still be loading)
-      await new Promise((ok) => setTimeout(ok, 5000));
-      try {
-        await send("status", {league});
-        break;
-      } catch { /* not in yet */ }
-    }
-    addingLeague = null;
-    const here = $("league").value.trim() === league;
-    showAdding();  // clears the note
-    if (!here) return;  // another league is open: this one opens normally whenever it's picked
-  } else {
-    $("sync-status").textContent = "";
-  }
-  leagueChanged();
 }
 
 // The league from the active tab's URL (league_url.js): an ESPN league's ID, or for a Sleeper league page,
@@ -791,7 +902,30 @@ chrome.tabs.onUpdated.addListener((_id, info) => { if (info.url) leagueFromTab()
 // asks the server (sync.update_now, at most once per league per 10 minutes).
 let serverSynced = false;  // the open league's Update now goes to the server
 
+// The Status card's note: a league the server syncs says so (both apps); on the web app, one the extension syncs
+// says where syncing runs.
+const SERVER_NOTE = "WaiverWire keeps this league up to date by itself: a full update every Tuesday morning, and " +
+  "player updates before Thursday, Sunday and Monday games during the season.";
+
+function showSyncNote(status) {
+  const note = $("sync-note");
+  note.textContent = "";
+  if (status?.synced_by === "server") {
+    note.textContent = SERVER_NOTE;
+  } else if (WEB && status) {
+    const a = document.createElement("a");
+    a.href = STORE_URL;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = "WaiverWire Chrome extension";
+    note.append("Syncing runs in the ", a, " on a computer, with a league member's own ESPN login, so ESPN logins " +
+      "never reach our servers. Anyone in the league can sync, and everyone sees it here.");
+  }
+  note.classList.toggle("hidden", !note.textContent);
+}
+
 function showUpdate(status) {
+  showSyncNote(status);
   serverSynced = WEB || status?.platform === "sleeper";
   // the web app syncs nothing itself: only leagues the server syncs have the button there
   $("update-now").closest(".row").classList.toggle("hidden", WEB && status?.synced_by !== "server");
@@ -857,6 +991,7 @@ async function loadSeasons() {
     notMember = e.code === "join_required";
   }
   if ($("league").value.trim() !== asked) return;  // another league opened meanwhile: its own call fills these
+  showMe(asked, status?.me).catch(() => {});
   showHistory(status);
   showTimes(status);
   showUpdate(status);
@@ -908,6 +1043,151 @@ function applyControls() {
   $("resync").disabled = syncing || notMember || !mine || !seasonCount;
 }
 
+// ---- "Which one are you?" ----
+// Which owner a member is: it keeps them in the league each season while their owner still has a team
+// (members.check_owners on the server). The web app asks everyone once per league; the extension asks only those
+// the server requires it of (me.required: they joined without an ESPN check, e.g. a Sleeper league or an invite).
+// Someone whose name isn't listed yet (joined in the off-season) waits until the new season is drafted and synced.
+// It's not "My team", which anyone can switch to see another side. A member whose owner left the league sees a
+// warning, with the picker in case they switched accounts.
+
+let meLeague = null;  // the league the card is for
+let meNow = null;  // that league's status "me"
+
+function lock(on) {
+  document.body.classList.toggle("must-pick", on);
+}
+
+// The Account tab's "You are …" line, with Change (or, not picked yet, "Pick your name").
+function showMeLine(me) {
+  $("me-section").classList.toggle("hidden", !me);
+  $("me-line").textContent = me?.owner ? `You are ${me.owner}` : me ? "You haven't picked your name yet" : "";
+  $("me-change").textContent = me?.owner ? "Change" : "Pick your name";
+}
+
+function hideMe() {
+  lock(false);
+  $("who-card").classList.add("hidden");
+}
+
+async function showMe(league, me, changing = false) {
+  if ($("league").value.trim() !== league) return;
+  loading(false);
+  if (!me) {  // not a member of this one (or it can't be read): nothing to pick
+    hideMe();
+    showMeLine(null);
+    return;
+  }
+  meLeague = league;
+  meNow = me;
+  showMeLine(me);
+  fillMyTeam(league, me.team);
+  const card = $("who-card");
+  // Everyone is asked once per league, in both apps. Those the server requires it of (me.required: they joined
+  // without an ESPN check) must answer first; the rest can say Not now (a co-manager, whose team's name is the
+  // primary owner's, can't pick it) and pick later from the Account tab.
+  const ask = !me.owner;
+  const required = ask && !!me.required;
+  const {pickLater = {}} = await chrome.storage.local.get("pickLater");
+  if ($("league").value.trim() !== league) return;
+  if (!changing && !me.removal && (!ask || (!required && pickLater[league]))) {
+    hideMe();
+    return;
+  }
+  lock(required);
+  $("who-text").textContent = required
+    ? "Which one are you? Pick your name to use this league. It keeps you in it each season."
+    : ask ? "Which one are you? Picking your name keeps you in this league each season."
+    : changing ? "Which one are you?"
+    : `${me.owner} isn't in this league's latest season, so you'll be removed on ` +
+      `${new Date(me.removal).toLocaleDateString([], {month: "short", day: "numeric"})}. ` +
+      "Switched accounts? Pick your name again.";
+  $("who-hint").classList.toggle("hidden", !ask);
+  $("who-cancel").classList.toggle("hidden", !changing && !(ask && !required));
+  $("who-cancel").textContent = changing ? "Cancel" : "Not now";
+  const select = $("who-pick");
+  select.textContent = "";
+  select.add(new Option("Loading names…", ""));
+  card.classList.remove("hidden");
+  if (changing) card.scrollIntoView({block: "nearest"});
+  const {teams = []} = await send("trades", {league});
+  if ($("league").value.trim() !== league) return;
+  const taken = new Set((me.taken || []).map(String));
+  select.textContent = "";
+  select.add(new Option(teams.length ? "Pick your name" : "No names yet", ""));
+  for (const t of teams) {
+    const o = new Option(taken.has(String(t.team_id)) ? `${t.owner} (taken)` : t.owner, String(t.team_id));
+    o.disabled = taken.has(String(t.team_id));  // another member picked it: first pick wins
+    select.add(o);
+  }
+  if (me.team && !taken.has(String(me.team))) select.value = String(me.team);
+}
+
+// "My team" is kept per device; who you are is on the server. On a device where My team was never set for this
+// league (the name was picked elsewhere), start it at your own team. A team chosen here is never overwritten.
+async function fillMyTeam(league, team) {
+  if (!team) return;
+  const {myTeams = {}} = await chrome.storage.local.get("myTeams");
+  if (myTeams[league]) return;
+  await chrome.storage.local.set({myTeams: {...myTeams, [league]: String(team)}});
+  const select = $("my-team");
+  if ($("league").value.trim() === league && !select.value &&
+      [...select.options].some((o) => o.value === String(team))) {
+    select.value = String(team);
+    select.dispatchEvent(new Event("change"));  // saves it and loads that team's view
+  }
+}
+
+async function saveMe() {
+  const league = meLeague;
+  const team = $("who-pick").value;
+  if (!league || !team) return;
+  $("who-save").disabled = true;
+  try {
+    const r = await send("owner", {league, team});
+    // "My team" starts as the pick, so nobody picks twice; it can still be switched to see another team's side.
+    // A later Change moves it only if it was still on the old pick (a switch on purpose stays).
+    const {myTeams = {}} = await chrome.storage.local.get("myTeams");
+    const before = myTeams[league];
+    if (!before || String(before) === String(meNow?.team)) {
+      await chrome.storage.local.set({myTeams: {...myTeams, [league]: team}});
+    }
+    if (document.body.classList.contains("must-pick")) {  // the first pick: load the league from the top
+      hideMe();
+      if (WEB) location.reload();
+      else leagueChanged();
+      return;
+    }
+    hideMe();
+    meNow = {...meNow, ...r};
+    showMeLine(meNow);
+    say(`Thanks, ${r.owner || "you're set"}.`);
+    if ($("my-team").value !== team && [...$("my-team").options].some((o) => o.value === team)) {
+      const {myTeams: now = {}} = await chrome.storage.local.get("myTeams");
+      if (now[league] === team) {
+        $("my-team").value = team;  // show it now, the way the panel does when "My team" changes
+        $("my-team").dispatchEvent(new Event("change"));
+      }
+    }
+  } catch (e) {
+    say(e.message, true);
+  } finally {
+    $("who-save").disabled = false;
+  }
+}
+
+$("who-save").addEventListener("click", saveMe);
+$("who-cancel").addEventListener("click", async () => {
+  if (meLeague && !meNow?.owner) {  // Not now: not asked again here (Account → Pick your name)
+    const {pickLater = {}} = await chrome.storage.local.get("pickLater");
+    await chrome.storage.local.set({pickLater: {...pickLater, [meLeague]: true}});
+  }
+  hideMe();
+});
+$("me-change").addEventListener("click", () => {
+  if (meLeague && meNow) showMe(meLeague, meNow, true).catch((e) => showError(e));
+});
+
 // ---- invite links: league mates join with the link and use WaiverWire on their phone (the web app) ----
 $("invite-make").addEventListener("click", async () => {
   showError();
@@ -949,9 +1229,13 @@ $("join").addEventListener("click", async () => {
     const sid = tabSleeper || $("league").value.trim();
     tabSleeper = null;
     showError();
-    return addSleeper(sid).catch(showError);
+    return addPublic(sid).catch((e) => say(e.message, true));
   }
-  if (action === "add") {  // the league's first sync: the same as Full sync, with its progress on the Sync tab
+  if (action === "add" && WEB) {  // the web app syncs nothing itself: the server adds it if it's public on ESPN
+    showError();
+    return addPublic(Number(league())).catch((e) => say(e.message, true));
+  }
+  if (action === "add") {  // the league's first sync: the same as Full sync, with its progress on the Account tab
     try {
       const id = league();
       await chrome.storage.local.set({league: id});  // and the league to keep synced from now on
@@ -965,7 +1249,8 @@ $("join").addEventListener("click", async () => {
   try {
     // A Sleeper league (WaiverWire's IDs for them are 14-15 digits; ESPN's at most 12) is joined like the phone
     // app's paste, with no ESPN check
-    const r = /^\d{14,15}$/.test(league()) ? await send("add-public", {league: Number(league())})
+    // and on the web app any league (a private ESPN one says to ask for an invite link)
+    const r = WEB || /^\d{14,15}$/.test(league()) ? await send("add-public", {league: Number(league())})
       : await send("join", {league: league()});
     $("join-bar").classList.add("hidden");
     if (r.new) showError({code: "not_synced", message: "This league isn't in WaiverWire yet."});
@@ -1043,7 +1328,8 @@ async function openStripe(type, opening, opened) {
 // seconds, so a change made on Stripe's page shows even when no watch is running (the panel was reopened).
 let planChecked = 0;
 function recheckPlan() {
-  const id = league();
+  let id;
+  try { id = league(); } catch { return; }  // no league open (none yet): no plan to check
   if (!id || Date.now() - planChecked < 10_000) return;
   planChecked = Date.now();
   send("status", {league: id}).then((status) => { if (league() === id) showPlan(status.plan); }).catch(() => {});
@@ -1071,6 +1357,7 @@ $("leave-yes").addEventListener("click", async () => {
   $("leave-yes").disabled = true;
   try {
     const left = league();
+    const name = (myLeagues || []).find((l) => String(l.league) === left)?.name;
     await send("leave", {league: left});  // background.js also stops autosyncing it
     $("leave-confirm").classList.add("hidden");
     // Another league this account is still in, if any. Else stay on this one, with the Join prompt (one click to
@@ -1080,6 +1367,7 @@ $("leave-yes").addEventListener("click", async () => {
     $("league").value = next || left;
     if (next) await chrome.storage.local.set({league: next});
     leagueChanged();
+    say(`You left ${name || "the league"}.`, false, {label: "Undo", run: () => rejoin(left, name)});
   } catch (e) {
     showError(e);
   } finally {
@@ -1092,6 +1380,11 @@ async function loadLeagues() {
   const {leagues} = await send("my-leagues");
   myLeagues = leagues;
   applyControls();  // Leave and invites follow whether the open league is one of these
+  document.body.classList.toggle("no-league", !leagues.length);  // just the Account tab, with the join box
+  if (!leagues.length) {
+    loading(false);
+    if ($("join-bar").classList.contains("hidden") || $("join-bar").dataset.code === "no_league") selectTab("tab-sync");
+  }
   const select = $("league-pick");
   select.textContent = "";
   for (const l of leagues) select.add(new Option(l.name || `League ${l.league}`, String(l.league)));
@@ -1165,4 +1458,7 @@ chrome.storage.local.onChanged.addListener((changes) => {
   showSync((await chrome.storage.session.get("sync")).sync);
   await leagueFromTab().catch(() => {});  // before render: opening the panel may start a sync for this league
   await render().catch(showError);
+  // a league the server was still adding when the panel (or the app) closed: keep watching it
+  const {adding} = await chrome.storage.local.get("adding");
+  if (adding && $("league").value.trim() === String(adding)) watchAdding(String(adding)).catch(() => {});
 })();
