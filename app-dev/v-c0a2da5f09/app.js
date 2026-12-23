@@ -103,7 +103,8 @@ const handlers = {
   "trades": (msg) => callApi("GET", `/ext/trades?league=${encodeURIComponent(msg.league)}` +
                                     (msg.team ? `&team=${encodeURIComponent(msg.team)}` : "") +
                                     (msg.position ? `&position=${encodeURIComponent(msg.position)}` : "")),
-  "owner": (msg) => callApi("POST", "/ext/sync", {league: Number(msg.league), step: "owner", team: Number(msg.team)}),
+  "owner": (msg) => callApi("POST", "/ext/sync", {league: Number(msg.league), step: "owner", team: Number(msg.team),
+                                                   ...(msg.owner ? {owner: String(msg.owner)} : {})}),
 };
 
 // ---- notes: the panel's message line (panel.js say), once it's loaded; until then they wait ----
