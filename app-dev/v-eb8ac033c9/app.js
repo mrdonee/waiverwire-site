@@ -10,6 +10,16 @@ import {store} from "./store.js";
 const $ = (id) => document.getElementById(id);
 const DESKTOP = "Syncing runs in the WaiverWire Chrome extension on a computer. Anyone in the league can sync, " +
   "and everyone sees it here.";
+// A public ESPN or Sleeper league: the server syncs it (server_sync.py; its schedule is in fantasy_stack.py).
+const SERVER_NOTE = "WaiverWire keeps this league up to date by itself: a full update every Tuesday morning, and " +
+  "player updates before Thursday, Sunday and Monday games during the season.";
+let desktopNote = null;  // the page's own note (synced with the extension), with its store link
+function showSyncNote(status) {
+  const el = $("desktop-note");
+  desktopNote ??= el.innerHTML;
+  if (status?.synced_by === "server") el.textContent = SERVER_NOTE;
+  else el.innerHTML = desktopNote;
+}
 const NO_LEAGUE = "You're not in a league yet.";  // the paste box above says what to do
 // Invite links always open in Safari, and the home-screen app keeps its own storage apart from Safari's, so an
 // invite opened in Safari can't reach the app (Cameron, December 2026: added the app, then signed in there). So:
@@ -109,6 +119,7 @@ const handlers = {
       showMeLine(null);
       throw e;
     }
+    showSyncNote(r);
     if (String(msg.league) === rejoinLeague) hideRejoin();  // a member again
     showMe(String(msg.league), r.me).catch(() => {});
     return r;

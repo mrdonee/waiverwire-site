@@ -939,10 +939,18 @@ async function loadLeagues() {
   const select = $("league-pick");
   select.textContent = "";
   for (const l of leagues) select.add(new Option(l.name || `League ${l.league}`, String(l.league)));
-  const current = $("league").value.trim();
-  if (leagues.some((l) => String(l.league) === current)) select.value = current;
-  $("league-bar").classList.toggle("hidden", leagues.length < 2);
-  if (!current && leagues.length) {  // nothing open (e.g. signed in away from ESPN): open the first league
+  let current = $("league").value.trim();
+  let mine = leagues.some((l) => String(l.league) === current);
+  if (current && !mine && leagues.length && await tabLeague() !== current) {
+    current = "";  // only remembered (the web app, or a league left on another device): open one of theirs instead
+    mine = false;
+  }
+  // An ESPN page's league this account hasn't joined (it gets the Join prompt): say so in the picker, rather than
+  // show the first league's name over it, and keep the picker up so one of theirs can be chosen.
+  if (current && !mine && leagues.length) select.add(new Option("Not one of your leagues", current), 0);
+  if (current) select.value = current;
+  $("league-bar").classList.toggle("hidden", leagues.length < (current && !mine ? 1 : 2));
+  if (!current && leagues.length) {  // nothing open (signed in away from ESPN, or left it): open the first league
     $("league").value = String(leagues[0].league);
     await chrome.storage.local.set({league: $("league").value});
     leagueChanged();
