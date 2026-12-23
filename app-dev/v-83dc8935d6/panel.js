@@ -692,13 +692,16 @@ function showTimes(status) {
   // the status is asked again until the first sync is in
   const first = !latest && status?.synced_by === "server";
   $("last-sync").textContent = status ? (first ? "Updating now…" : `Updated ${ago(latest)}`) : "";
-  if (first) recheckTimes(String(status.league));
+  if (first) recheckTimes(String(status.league), 0);
   $("last-sync").title = status ? `Full sync ${ago(full)} · players ${ago(players)}` : "";
 }
 
-// "Updating now…": the status again every 5 seconds, for up to 5 minutes, while that league stays open.
+// "Updating now…": the status again every 5 seconds, for up to 5 minutes, while that league stays open, until it
+// was updated after `since` (ms; 0: ever). Then the line says "Updated just now".
 let rechecking = null;
-async function recheckTimes(id) {
+const latestUpdate = (status) => Math.max(Date.parse(status?.synced_at || 0) || 0,
+                                          Date.parse(status?.refreshed_at || 0) || 0);
+async function recheckTimes(id, since) {
   if (rechecking === id) return;
   rechecking = id;
   try {
@@ -707,7 +710,7 @@ async function recheckTimes(id) {
       if ($("league").value.trim() !== id) break;
       let status;
       try { status = await send("status", {league: id}); } catch { continue; }
-      if (status.synced_at || status.refreshed_at) {
+      if (latestUpdate(status) > since) {
         showTimes(status);
         break;
       }
@@ -959,9 +962,12 @@ $("update-now").addEventListener("click", async () => {
   }
   $("update-now").disabled = true;
   $("sync-status").classList.remove("error");
+  $("sync-status").textContent = "";
   try {
+    const before = latestUpdate(lastStatus);
     await send("update-now", {league: id});
-    $("sync-status").textContent = "Updating. New data in about a minute.";
+    $("last-sync").textContent = "Updating now…";  // until the update lands: then "Updated just now"
+    recheckTimes(id, before).catch(() => {});
   } catch (e) {
     $("sync-status").textContent = e.message;  // e.g. "Updated 4 min ago. You can update again in 6 min."
   } finally {
@@ -1080,6 +1086,12 @@ function showMeLine(me) {
 function hideMe() {
   lock(false);
   $("who-card").classList.add("hidden");
+  showMeAction();
+}
+
+// Change (or Pick your name) only while the card isn't already asking
+function showMeAction() {
+  $("me-action").hidden = !$("who-card").classList.contains("hidden");
 }
 
 async function showMe(league, me, changing = false) {
@@ -1121,6 +1133,7 @@ async function showMe(league, me, changing = false) {
   select.textContent = "";
   select.add(new Option("Loading names…", ""));
   card.classList.remove("hidden");
+  showMeAction();
   if (changing) card.scrollIntoView({block: "nearest"});
   const {teams = []} = await send("trades", {league});
   if ($("league").value.trim() !== league) return;
