@@ -418,12 +418,26 @@ function clearCache() {
   cache.league.clear();
 }
 
+// The League tab: fun facts, power rankings and records. Until both answers are in, each says "Loading…" (never
+// "None yet" for something that just hasn't arrived), and they fill in together.
 async function showFacts() {
   const list = $("facts");
   const key = league();
-  if (!cache.facts.has(key)) {
+  if (!cache.facts.has(key) || !cache.league.has(key)) {
     list.textContent = "";
-    cache.facts.set(key, await send("funfacts", {league: key}));
+    const li = document.createElement("li");
+    li.textContent = "Loading…";
+    list.appendChild(li);
+    $("power").textContent = "Loading…";
+    $("records").textContent = "Loading…";
+    $("power-key").hidden = true;
+    const [facts, page] = await Promise.all([
+      cache.facts.has(key) ? cache.facts.get(key) : send("funfacts", {league: key}),
+      cache.league.has(key) ? cache.league.get(key) : send("league", {league: key}),
+    ]);
+    cache.facts.set(key, facts);
+    cache.league.set(key, page);
+    if (league() !== key) return;  // another league opened meanwhile: its own call fills these
   }
   const r = cache.facts.get(key);
   list.textContent = "";
@@ -717,7 +731,7 @@ function clearLeagueView() {
   $("invite-url").value = "";
   $("leave-confirm").classList.add("hidden");  // its "Leave <league>?" names the league it was opened for
   tradesShown = null;
-  for (const id of ["trades-about", "error", "last-sync"]) $(id).textContent = "";
+  for (const id of ["trades-about", "last-sync"]) $(id).textContent = "";
   $("join-bar").classList.add("hidden");
   $("team-bar").classList.add("unset");
   $("power-title").textContent = "Power rankings";
@@ -1328,7 +1342,8 @@ async function openStripe(type, opening, opened) {
 // seconds, so a change made on Stripe's page shows even when no watch is running (the panel was reopened).
 let planChecked = 0;
 function recheckPlan() {
-  const id = league();
+  let id;
+  try { id = league(); } catch { return; }  // no league open (none yet): no plan to check
   if (!id || Date.now() - planChecked < 10_000) return;
   planChecked = Date.now();
   send("status", {league: id}).then((status) => { if (league() === id) showPlan(status.plan); }).catch(() => {});
