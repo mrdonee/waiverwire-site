@@ -63,9 +63,10 @@ function showError(e) {
   $("error").textContent = e && !PROMPTS[e.code] ? e.message || String(e) : "";
 }
 
+// ESPN's league IDs, or WaiverWire's own for a Sleeper league (backend/sleeper.py: 14-15 digits, exact in JavaScript).
 function league() {
   const v = $("league").value.trim();
-  if (!/^\d{1,12}$/.test(v)) {
+  if (!/^\d{1,15}$/.test(v)) {
     const err = new Error("Open your league on fantasy.espn.com, or enter its league ID (Sync tab).");
     err.code = "no_league";
     throw err;
