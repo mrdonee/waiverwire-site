@@ -13,15 +13,11 @@ const DESKTOP = "Syncing runs in the WaiverWire Chrome extension on a computer. 
 // A public ESPN or Sleeper league: the server syncs it (server_sync.py; its schedule is in fantasy_stack.py).
 const SERVER_NOTE = "WaiverWire keeps this league up to date by itself: a full update every Tuesday morning, and " +
   "player updates before Thursday, Sunday and Monday games during the season.";
-// A public ESPN league can also be synced from the extension, any time (a Sleeper league only by the server).
-const ALSO_EXTENSION = ' Anyone with the <a href="https://chromewebstore.google.com/detail/' +
-  'bllmjokpcnnapgmimiphfeekhfklpmok" target="_blank" rel="noopener">WaiverWire Chrome extension</a> can also sync ' +
-  "it any time.";
 let desktopNote = null;  // the page's own note (synced with the extension), with its store link
 function showSyncNote(status) {
   const el = $("desktop-note");
   desktopNote ??= el.innerHTML;
-  if (status?.synced_by === "server") el.innerHTML = SERVER_NOTE + (status.platform === "espn" ? ALSO_EXTENSION : "");
+  if (status?.synced_by === "server") el.textContent = SERVER_NOTE;  // Update now, below it, syncs it on request
   else el.innerHTML = desktopNote;
   $("update-row").classList.toggle("hidden", status?.synced_by !== "server");  // the server can sync it now
   $("update-status").textContent = "";
