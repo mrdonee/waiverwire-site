@@ -19,25 +19,7 @@ function showSyncNote(status) {
   desktopNote ??= el.innerHTML;
   if (status?.synced_by === "server") el.textContent = SERVER_NOTE;  // Update now, below it, syncs it on request
   else el.innerHTML = desktopNote;
-  $("update-row").classList.toggle("hidden", status?.synced_by !== "server");  // the server can sync it now
-  $("update-status").textContent = "";
-}
-
-// "Update now" (a league the server syncs): the server updates it in the background, at most once per league
-// per 10 minutes (sync.update_now; the answer says when it can go again).
-async function updateNow() {
-  const league = $("league").value.trim();
-  $("update-now").disabled = true;
-  $("update-status").textContent = "";
-  try {
-    await callApi("POST", "/ext/sync", {league: Number(league), step: "update_now"});
-    $("update-status").textContent = "Updating. New data in about a minute.";
-  } catch (e) {
-    $("update-status").textContent = e.message;
-  } finally {
-    $("update-now").disabled = false;
-  }
-}
+}  // (Update now, for a league the server syncs, is the panel's: panel.js showUpdate)
 const NO_LEAGUE = "You're not in a league yet.";  // the paste box above says what to do
 // Invite links always open in Safari, and the home-screen app keeps its own storage apart from Safari's, so an
 // invite opened in Safari can't reach the app (Cameron, December 2026: added the app, then signed in there). So:
@@ -124,6 +106,7 @@ const handlers = {
     return r;
   },
   "invite": (msg) => callApi("POST", "/ext/sync", {league: Number(msg.league), step: "invite"}),
+  "update-now": (msg) => callApi("POST", "/ext/sync", {league: Number(msg.league), step: "update_now"}),
   "ask": (msg) => callApi("POST", "/ext/ask", {question: msg.question, league: Number(msg.league),
                                               history: Array.isArray(msg.history) ? msg.history.slice(-3) : [],
                                               ...(msg.team ? {team: Number(msg.team)} : {})}),
@@ -481,7 +464,7 @@ function adaptPage() {
   $("tab-sync").textContent = "Account";
   // No syncing here: the ESPN league ID, Refresh / Full sync and Fix a season stay hidden (panel.js still uses them).
   $("league").closest(".card").classList.add("hidden");
-  $("refresh").closest(".row").classList.add("hidden");
+  $("update-now").closest(".row").classList.add("hidden");  // until a league the server syncs opens (showUpdate)
   const fix = $("resync-year").closest(".card");
   fix.classList.add("hidden");
   fix.previousElementSibling.classList.add("hidden");  // its heading
@@ -537,7 +520,6 @@ function adaptPage() {
   $("rejoin-go").addEventListener("click", doRejoin);
   $("rejoin-close").addEventListener("click", hideRejoin);
   $("league-pick").addEventListener("change", hideRejoin);
-  $("update-now").addEventListener("click", updateNow);
   $("paste-join").addEventListener("click", () => joinPasted());
   $("paste-url").addEventListener("keydown", (e) => { if (e.key === "Enter") joinPasted(); });
   $("join-go").addEventListener("click", () => joinPasted("join-url", "join-go"));
