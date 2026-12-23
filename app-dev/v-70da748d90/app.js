@@ -13,22 +13,18 @@ const DESKTOP = "Syncing runs in the WaiverWire Chrome extension on a computer. 
 // A public ESPN or Sleeper league: the server syncs it (server_sync.py; its schedule is in fantasy_stack.py).
 const SERVER_NOTE = "WaiverWire keeps this league up to date by itself: a full update every Tuesday morning, and " +
   "player updates before Thursday, Sunday and Monday games during the season.";
-// A public ESPN league can also be synced from the extension, any time (a Sleeper league only by the server).
-const ALSO_EXTENSION = ' Anyone with the <a href="https://chromewebstore.google.com/detail/' +
-  'bllmjokpcnnapgmimiphfeekhfklpmok" target="_blank" rel="noopener">WaiverWire Chrome extension</a> can also sync ' +
-  "it any time.";
 let desktopNote = null;  // the page's own note (synced with the extension), with its store link
 function showSyncNote(status) {
   const el = $("desktop-note");
   desktopNote ??= el.innerHTML;
-  if (status?.synced_by === "server") el.innerHTML = SERVER_NOTE + (status.platform === "espn" ? ALSO_EXTENSION : "");
+  if (status?.synced_by === "server") el.textContent = SERVER_NOTE;  // Update now, below it, syncs it on request
   else el.innerHTML = desktopNote;
   $("update-row").classList.toggle("hidden", status?.synced_by !== "server");  // the server can sync it now
   $("update-status").textContent = "";
 }
 
 // "Update now" (a league the server syncs): the server updates it in the background, at most once per league
-// per 30 minutes (sync.update_now; the answer says when it can go again).
+// per 10 minutes (sync.update_now; the answer says when it can go again).
 async function updateNow() {
   const league = $("league").value.trim();
   $("update-now").disabled = true;
@@ -501,7 +497,7 @@ function adaptPage() {
   // The panel's prompt card speaks for the extension (open ESPN, Join by ESPN check, Add league by syncing). On
   // the web, joining is the paste box and adding a league is the extension's job: reword, and drop those buttons.
   const WEB_PROMPTS = {
-    "Open your league's page on ESPN.": NO_LEAGUE,
+    "Open your league's page on ESPN, or paste a Sleeper league's link in the Sync tab.": NO_LEAGUE,
     "You're not in this league yet.": "You're not in this league. Paste an invite link above to join it.",
     "This league isn't in WaiverWire yet.": "This league isn't in WaiverWire yet. Someone in it adds it with the " +
       "WaiverWire Chrome extension.",

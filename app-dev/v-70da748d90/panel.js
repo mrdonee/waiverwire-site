@@ -1,7 +1,7 @@
 // Side panel UI. All work happens in background.js; this only sends messages and shows results.
 // Everything from the server is put on the page with textContent only, never as HTML.
 import {DEFAULT_LEAGUE, EMAIL_SIGN_IN, GOOGLE_SIGN_IN, WEB_APP_URL} from "./config.js";
-import {leagueFromUrl} from "./league_url.js";
+import {leagueFromUrl, sleeperFromUrl} from "./league_url.js";
 
 const $ = (id) => document.getElementById(id);
 const CHAT_KEEP = 30;  // questions kept in the chat history (this browser only)
@@ -29,7 +29,7 @@ function day(value) {
 // The prompt card at the top: what to do next, with one button, for the states that stop everything else.
 // code -> [text (or a function of the error), button label, action]; no label: just the text
 const PROMPTS = {
-  no_league: ["Open your league's page on ESPN.", "", ""],
+  no_league: ["Open your league's page on ESPN, or paste a Sleeper league's link in the Sync tab.", "", ""],
   not_synced: ["This league isn't in WaiverWire yet.", "Add league", "add"],
   join_required: ["You're not in this league yet.", "Join", "join"],
   // A free league's questions are used up (the numbers come from the server, so changing a limit needs no update)
@@ -659,9 +659,51 @@ function leagueChanged() {
 }
 
 $("league").addEventListener("change", () => {
-  chrome.storage.local.set({league: $("league").value.trim()});
+  const v = $("league").value.trim();
+  // A Sleeper link or ID (16-20 digits; WaiverWire's own IDs are 14-15): the server adds the league (addSleeper).
+  // Kept as text: Sleeper's IDs are too big for a JavaScript number.
+  const sleeper = sleeperFromUrl(v) || (/^\d{16,20}$/.test(v) ? v : null);
+  if (sleeper) {
+    addSleeper(sleeper).catch(showError);
+    return;
+  }
+  $("league").value = leagueFromUrl(v) || v;  // an ESPN league link works too
+  chrome.storage.local.set({league: $("league").value});
   leagueChanged();
 });
+
+// A Sleeper league pasted in the League ID box: the server adds it (or joins it, if it's already in WaiverWire) and
+// syncs it itself (sync step add_public), as in the phone app. A new one opens once its current season is in.
+async function addSleeper(id) {
+  const before = $("league").value;
+  $("league").value = "";
+  $("sync-status").textContent = "Adding your league…";
+  let r;
+  try {
+    r = await send("add-public", {league: id});
+  } catch (e) {
+    $("league").value = before === id ? "" : before;
+    $("sync-status").textContent = "";
+    throw e;
+  }
+  const league = String(r.league);
+  $("league").value = league;
+  await chrome.storage.local.set({league});
+  if (r.adding) {
+    clearLeagueView();
+    $("sync-status").textContent = "Adding your league… This usually takes under a minute, then past seasons fill in.";
+    for (let i = 0; i < 100; i++) {  // about 8 minutes, then open it anyway (it may still be loading)
+      await new Promise((ok) => setTimeout(ok, 5000));
+      if ($("league").value !== league) return;  // another league was opened meanwhile
+      try {
+        await send("status", {league});
+        break;
+      } catch { /* not in yet */ }
+    }
+  }
+  $("sync-status").textContent = "";
+  leagueChanged();
+}
 
 // The league ID from an ESPN fantasy tab's URL (league_url.js). Convenience only, not proof of anything: the
 // server decides who may use a league (see access.py). Chrome only shows this extension the URLs of
@@ -813,7 +855,10 @@ $("join").addEventListener("click", async () => {
   showError();
   $("join").disabled = true;
   try {
-    const r = await send("join", {league: league()});
+    // A Sleeper league (WaiverWire's IDs for them are 14-15 digits; ESPN's at most 12) is joined like the phone
+    // app's paste, with no ESPN check
+    const r = /^\d{14,15}$/.test(league()) ? await send("add-public", {league: Number(league())})
+      : await send("join", {league: league()});
     $("join-bar").classList.add("hidden");
     if (r.new) showError({code: "not_synced", message: "This league isn't in WaiverWire yet."});
     else {
