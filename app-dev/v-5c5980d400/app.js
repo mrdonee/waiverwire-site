@@ -409,8 +409,8 @@ async function watchAdding() {
   const league = store.get("adding");
   if (!league) return;
   document.body.classList.add("adding-league");
-  $("adding-note").textContent = "Adding your league… This usually takes under a minute. Past seasons fill in " +
-    "after it opens.";
+  $("adding-note").textContent = "Adding your league… This usually takes under a minute, then past seasons " +
+    "fill in.";
   $("adding-note").classList.remove("hidden");
   for (let i = 0; i < 100; i++) {  // about 8 minutes, then give up quietly (the next open checks again)
     await new Promise((r) => setTimeout(r, 5000));
