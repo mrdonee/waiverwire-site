@@ -626,7 +626,9 @@ function showTimes(status) {
   const full = ms(status?.synced_at);
   const players = ms(status?.refreshed_at);
   const latest = Math.max(full || 0, players || 0) || null;
-  $("last-sync").textContent = status ? `Updated ${ago(latest)}` : "";
+  // a league the server just started syncing (added a moment ago) has no time yet: it's being updated now
+  const first = !latest && status?.synced_by === "server";
+  $("last-sync").textContent = status ? (first ? "Updating now…" : `Updated ${ago(latest)}`) : "";
   $("last-sync").title = status ? `Full sync ${ago(full)} · players ${ago(players)}` : "";
 }
 
@@ -655,6 +657,7 @@ function clearLeagueView() {
 // the Join prompt, from loadTeams' join_required).
 function leagueChanged() {
   clearLeagueView();
+  if (showAdding()) return;  // the league being added: its note until it's in (addSleeper opens it then)
   watching = null;
   $("plan-status").textContent = "";
   showPlan(null);
@@ -682,6 +685,17 @@ $("league").addEventListener("change", () => {
 
 // A Sleeper league pasted in the League ID box: the server adds it (or joins it, if it's already in WaiverWire) and
 // syncs it itself (sync step add_public), as in the phone app. A new one opens once its current season is in.
+const ADDING = "Adding your league… This usually takes under a minute, then past seasons fill in.";
+let addingLeague = null;  // the league the server is adding now (addSleeper), until its current season is in
+
+// The adding note belongs to the league being added: shown while it's open, gone while another league is.
+function showAdding() {
+  const here = addingLeague && $("league").value.trim() === addingLeague;
+  if (here) $("sync-status").textContent = ADDING;
+  else if ($("sync-status").textContent === ADDING) $("sync-status").textContent = "";
+  return here;
+}
+
 async function addSleeper(id) {
   const before = $("league").value;
   $("league").value = "";
@@ -699,17 +713,22 @@ async function addSleeper(id) {
   await chrome.storage.local.set({league});
   if (r.adding) {
     clearLeagueView();
-    $("sync-status").textContent = "Adding your league… This usually takes under a minute, then past seasons fill in.";
+    addingLeague = league;
+    showAdding();
     for (let i = 0; i < 100; i++) {  // about 8 minutes, then open it anyway (it may still be loading)
       await new Promise((ok) => setTimeout(ok, 5000));
-      if ($("league").value !== league) return;  // another league was opened meanwhile
       try {
         await send("status", {league});
         break;
       } catch { /* not in yet */ }
     }
+    addingLeague = null;
+    const here = $("league").value.trim() === league;
+    showAdding();  // clears the note
+    if (!here) return;  // another league is open: this one opens normally whenever it's picked
+  } else {
+    $("sync-status").textContent = "";
   }
-  $("sync-status").textContent = "";
   leagueChanged();
 }
 
@@ -745,6 +764,8 @@ async function takeTabLeague() {
       $("league").value = tabSleeper;  // shown like an ESPN league's ID; not saved as the league to keep synced
       clearLeagueView();
       showPlan(null);  // nothing of the last league's (plan, seasons) stays on its Sync tab
+      $("resync-year").textContent = "";
+      $("resync-year").add(new Option("Add the league first", ""));
       seasonCount = 0;
       applyControls();
       showError({code: "not_synced_sleeper", message: PROMPTS.not_synced_sleeper[0]});
@@ -823,6 +844,7 @@ function showHistory(status) {
 async function loadSeasons() {
   const select = $("resync-year");
   const keep = select.value;
+  const asked = $("league").value.trim();
   let seasons = [];
   let status = null;
   try {
@@ -834,6 +856,7 @@ async function loadSeasons() {
     // allows Full sync: that's how a new league gets added.
     notMember = e.code === "join_required";
   }
+  if ($("league").value.trim() !== asked) return;  // another league opened meanwhile: its own call fills these
   showHistory(status);
   showTimes(status);
   showUpdate(status);
@@ -841,7 +864,7 @@ async function loadSeasons() {
   showNotice(status?.notice);
   applyControls();
   select.textContent = "";
-  if (!seasons.length) select.add(new Option("Sync first", ""));
+  if (!seasons.length) select.add(new Option(notMember ? "Join first" : "Sync first", ""));
   for (const y of seasons) select.add(new Option(String(y), String(y)));
   if (seasons.map(String).includes(keep)) select.value = keep;
   seasonCount = seasons.length;
