@@ -35,7 +35,7 @@ function day(value) {
 const PROMPTS = {
   no_league: [() => WEB ? "You're not in a league yet. Paste an invite link, or your league's link or ID, below."
     : "Open your league's page on ESPN or Sleeper, or paste an invite link or your league's link below.", "", ""],
-  not_synced_sleeper: ["This Sleeper league isn't in WaiverWire yet.", "Add league", "add-sleeper"],
+  not_synced_sleeper: ["This league isn't in WaiverWire yet.", "Add league", "add-sleeper"],
   not_synced: ["This league isn't in WaiverWire yet.", "Add league", "add"],
   join_required: ["You're not in this league yet.", "Join", "join"],
   // A free league's questions are used up (the numbers come from the server, so changing a limit needs no update)
@@ -45,6 +45,16 @@ const PROMPTS = {
       + (d.paid_limit ? `, or get ${d.paid_limit} every 30 days.` : ".");
   }, "Upgrade", "upgrade"],
 };  // (a member's once-a-season proof, "reprove", never gets here: sync.js redoes it quietly with the ESPN login)
+
+// The open league's ID, as its page's address has it: ESPN's, or for a Sleeper league Sleeper's own (if this panel
+// saw it), else WaiverWire's. The league prompts put it in the Account tab's join box, so it's clear which league
+// they mean (with several pages open, or no league picker, nothing else says).
+function openId() {
+  const v = $("league").value.trim();
+  if (/^\d{14,15}$/.test(v)) return [...sleeperIds].find(([, ours]) => ours === v)?.[0] || v;
+  return v;
+}
+let joinFilled = "";  // what the prompt put in the join box (taken out again with the prompt, unless it was edited)
 
 let myLeagues = null;  // this account's leagues, null until /ext/leagues?mine answers
 let syncing = false;  // a sync or refresh is running (showSync)
@@ -56,6 +66,9 @@ function showPrompt(code, e) {
   if (code === "no_league" && myLeagues === null) code = undefined;
   const p = PROMPTS[code];
   $("join-bar").classList.toggle("hidden", !p);
+  const forLeague = ["not_synced", "not_synced_sleeper", "join_required"].includes(code);
+  if ($("join-url").value === joinFilled) $("join-url").value = forLeague ? openId() : "";  // (not over typing)
+  joinFilled = forLeague ? $("join-url").value : "";
   if (!p) return;
   const adding = code === "not_synced" && syncing;  // the first sync is running: say so, no second button
   const text = typeof p[0] === "function" ? p[0](e) : p[0];
@@ -114,7 +127,7 @@ function showError(e) {
 function league() {
   const v = $("league").value.trim();
   if (/^\d{16,20}$/.test(v)) {  // a Sleeper league's own ID: not in WaiverWire yet (takeTabLeague), so add it first
-    const err = new Error(PROMPTS.not_synced_sleeper[0]);
+    const err = new Error("This league isn't in WaiverWire yet.");
     err.code = "not_synced_sleeper";
     throw err;
   }
@@ -174,7 +187,8 @@ async function render() {
     if ($("league").value.trim()) loading(true);  // until the league's status is in (showMe ends it)
     $("email").textContent = me.email || "(unknown)";
     send("panel-opened").catch(() => {});  // the extension decides: full sync, player refresh, or nothing
-    loadTeams().catch((e) => { if (e.code) showError(e); });
+    const asked = $("league").value.trim();
+    loadTeams().catch((e) => { if (e.code && $("league").value.trim() === asked) showError(e); });  // (not late)
     loadLeagues().catch(() => {});
     loadSeasons().catch(() => {});
   }
@@ -913,12 +927,13 @@ async function takeTabLeague() {
       tabSleeper = id.slice(8);
       $("league").value = tabSleeper;  // shown like an ESPN league's ID; not saved as the league to keep synced
       clearLeagueView();
+      document.body.classList.add("outside-league");  // not in WaiverWire: no "My team" (as loadSeasons does)
       showPlan(null);  // nothing of the last league's (plan, seasons) stays on its Account tab
       $("resync-year").textContent = "";
       $("resync-year").add(new Option("Add the league first", ""));
       seasonCount = 0;
       applyControls();
-      showError({code: "not_synced_sleeper", message: PROMPTS.not_synced_sleeper[0]});
+      showError({code: "not_synced_sleeper", message: "This league isn't in WaiverWire yet."});
     }
     return false;
   }
@@ -1454,11 +1469,19 @@ async function loadLeagues() {
   for (const l of leagues) select.add(new Option(l.name || `League ${l.league}`, String(l.league)));
   let current = $("league").value.trim();
   let mine = leagues.some((l) => String(l.league) === current);
-  const fromTab = current && !mine && leagues.length ? await tabLeague() : null;
-  if (current && !mine && leagues.length && fromTab !== current && fromTab !== `sleeper:${current}` &&
-      current !== askedFor) {
-    current = "";  // only remembered (the web app, or a league left on another device): open one of theirs instead
+  const fromTab = current && !mine ? await tabLeague() : null;
+  if (current && !mine && fromTab !== current && fromTab !== `sleeper:${current}` && current !== askedFor &&
+      current !== addingLeague) {
+    // only remembered (the last league open, since left here or on another device): open one of theirs instead,
+    // or, with none, the "open your league's page" start
+    current = "";
     mine = false;
+    if (!leagues.length) {
+      $("league").value = "";  // (its status, still on its way, is then ignored: loadSeasons)
+      await chrome.storage.local.remove("league");
+      clearLeagueView();
+      loading(false);
+    }
   }
   // An ESPN page's league this account hasn't joined (it gets the Join prompt): say so in the picker, rather than
   // show the first league's name over it, and keep the picker up so one of theirs can be chosen.
@@ -1489,6 +1512,8 @@ chrome.storage.local.onChanged.addListener((changes) => {
   // A sync's milestones (sync.js ready()): the teams, this season, then each past season.
   const ready = changes.syncReady?.newValue;
   if (ready && String(ready.league) === $("league").value.trim()) {
+    // a league's first sync claimed it for this account: it's one of theirs now (the picker, the tabs)
+    if (!(myLeagues || []).some((l) => String(l.league) === String(ready.league))) loadLeagues().catch(() => {});
     // A past season changes only the season list and the "n of m loaded" note: trade ideas and rankings are
     // this season's, and the records wait for the whole history (they refresh when the sync finishes).
     if (ready.stage === "season") {
