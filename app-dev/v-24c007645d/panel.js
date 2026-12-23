@@ -67,6 +67,11 @@ function showError(e) {
 // ESPN's league IDs, or WaiverWire's own for a Sleeper league (backend/sleeper.py: 14-15 digits, exact in JavaScript).
 function league() {
   const v = $("league").value.trim();
+  if (/^\d{16,20}$/.test(v)) {  // a Sleeper league's own ID: not in WaiverWire yet (takeTabLeague), so add it first
+    const err = new Error(PROMPTS.not_synced_sleeper[0]);
+    err.code = "not_synced_sleeper";
+    throw err;
+  }
   if (!/^\d{1,15}$/.test(v)) {
     const err = new Error("Open your league's page on ESPN or Sleeper, or paste its link in the Sync tab.");
     err.code = "no_league";
@@ -735,6 +740,7 @@ async function takeTabLeague() {
   if (id?.startsWith("sleeper:")) {  // a Sleeper league not in WaiverWire yet: offer to add it
     if (tabSleeper !== id.slice(8)) {
       tabSleeper = id.slice(8);
+      $("league").value = tabSleeper;  // shown like an ESPN league's ID; not saved as the league to keep synced
       clearLeagueView();
       showError({code: "not_synced_sleeper", message: PROMPTS.not_synced_sleeper[0]});
     }
@@ -869,7 +875,7 @@ $("join").addEventListener("click", async () => {
   const action = $("join").dataset.action;
   if (action === "upgrade") return upgrade();
   if (action === "add-sleeper") {  // the open Sleeper page's league: the server adds it from Sleeper
-    const sid = tabSleeper;
+    const sid = tabSleeper || $("league").value.trim();
     tabSleeper = null;
     showError();
     return addSleeper(sid).catch(showError);
@@ -1017,7 +1023,8 @@ async function loadLeagues() {
   for (const l of leagues) select.add(new Option(l.name || `League ${l.league}`, String(l.league)));
   let current = $("league").value.trim();
   let mine = leagues.some((l) => String(l.league) === current);
-  if (current && !mine && leagues.length && await tabLeague() !== current) {
+  const fromTab = current && !mine && leagues.length ? await tabLeague() : null;
+  if (current && !mine && leagues.length && fromTab !== current && fromTab !== `sleeper:${current}`) {
     current = "";  // only remembered (the web app, or a league left on another device): open one of theirs instead
     mine = false;
   }
