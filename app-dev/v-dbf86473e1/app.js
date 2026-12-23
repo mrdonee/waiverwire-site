@@ -24,7 +24,7 @@ function showSyncNote(status) {
 }
 
 // "Update now" (a league the server syncs): the server updates it in the background, at most once per league
-// per 30 minutes (sync.update_now; the answer says when it can go again).
+// per 10 minutes (sync.update_now; the answer says when it can go again).
 async function updateNow() {
   const league = $("league").value.trim();
   $("update-now").disabled = true;
@@ -497,7 +497,7 @@ function adaptPage() {
   // The panel's prompt card speaks for the extension (open ESPN, Join by ESPN check, Add league by syncing). On
   // the web, joining is the paste box and adding a league is the extension's job: reword, and drop those buttons.
   const WEB_PROMPTS = {
-    "Open your league's page on ESPN.": NO_LEAGUE,
+    "Open your league's page on ESPN or Sleeper.": NO_LEAGUE,
     "You're not in this league yet.": "You're not in this league. Paste an invite link above to join it.",
     "This league isn't in WaiverWire yet.": "This league isn't in WaiverWire yet. Someone in it adds it with the " +
       "WaiverWire Chrome extension.",
