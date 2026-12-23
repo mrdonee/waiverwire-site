@@ -626,7 +626,9 @@ function showTimes(status) {
   const full = ms(status?.synced_at);
   const players = ms(status?.refreshed_at);
   const latest = Math.max(full || 0, players || 0) || null;
-  $("last-sync").textContent = status ? `Updated ${ago(latest)}` : "";
+  // a league the server just started syncing (added a moment ago) has no time yet: it's being updated now
+  const first = !latest && status?.synced_by === "server";
+  $("last-sync").textContent = status ? (first ? "Updating now…" : `Updated ${ago(latest)}`) : "";
   $("last-sync").title = status ? `Full sync ${ago(full)} · players ${ago(players)}` : "";
 }
 
@@ -744,6 +746,11 @@ async function takeTabLeague() {
       tabSleeper = id.slice(8);
       $("league").value = tabSleeper;  // shown like an ESPN league's ID; not saved as the league to keep synced
       clearLeagueView();
+      showPlan(null);  // nothing of the last league's (plan, seasons) stays on its Sync tab
+      $("resync-year").textContent = "";
+      $("resync-year").add(new Option("Add the league first", ""));
+      seasonCount = 0;
+      applyControls();
       showError({code: "not_synced_sleeper", message: PROMPTS.not_synced_sleeper[0]});
     }
     return false;
@@ -820,6 +827,7 @@ function showHistory(status) {
 async function loadSeasons() {
   const select = $("resync-year");
   const keep = select.value;
+  const asked = $("league").value.trim();
   let seasons = [];
   let status = null;
   try {
@@ -831,6 +839,7 @@ async function loadSeasons() {
     // allows Full sync: that's how a new league gets added.
     notMember = e.code === "join_required";
   }
+  if ($("league").value.trim() !== asked) return;  // another league opened meanwhile: its own call fills these
   showHistory(status);
   showTimes(status);
   showUpdate(status);
@@ -838,10 +847,11 @@ async function loadSeasons() {
   showNotice(status?.notice);
   applyControls();
   select.textContent = "";
-  if (!seasons.length) select.add(new Option("Sync first", ""));
+  if (!seasons.length) select.add(new Option(notMember ? "Join first" : "Sync first", ""));
   for (const y of seasons) select.add(new Option(String(y), String(y)));
   if (seasons.map(String).includes(keep)) select.value = keep;
-  $("resync").disabled = notMember || !seasons.length;
+  seasonCount = seasons.length;
+  applyControls();
 }
 
 // The notice line: news for everyone from the server, until this browser dismisses that notice (by its id).
@@ -867,9 +877,18 @@ $("notice-close").addEventListener("click", async () => {
 });
 
 // The Sync tab's actions: off while a sync runs, and for a league this account isn't in (Join first).
+let seasonCount = 0;  // the open league's seasons for Fix a season (loadSeasons)
+
 function applyControls() {
-  $("update-now").disabled = syncing || notMember;
-  $("leave").disabled = $("invite-make").disabled = notMember;
+  // The Sync tab's buttons act on the open league, so each is on only where it applies. A league not in WaiverWire
+  // yet: an ESPN one can still be synced (that's how it's added); a Sleeper one (its own ID in the box) is added with
+  // the prompt's Add league. A league this account isn't in: nothing but the prompt's Join.
+  const open = $("league").value.trim();
+  const sleeperNotAdded = /^\d{16,20}$/.test(open);
+  const mine = !myLeagues || myLeagues.some((l) => String(l.league) === open);
+  $("update-now").disabled = syncing || notMember || sleeperNotAdded;
+  $("leave").disabled = $("invite-make").disabled = notMember || !mine;
+  $("resync").disabled = syncing || notMember || !mine || !seasonCount;
 }
 
 // ---- invite links: league mates join with the link and use WaiverWire on their phone (the web app) ----
@@ -1023,9 +1042,11 @@ $("leave").addEventListener("click", () => {
   showError();
   let id;
   try { id = league(); } catch (e) { return showError(e); }
-  const name = $("league-pick").selectedOptions[0]?.textContent;
-  $("leave-text").textContent = `Leave ${name && $("league-pick").value === id ? name : `league ${id}`}? ` +
-    "You can rejoin later.";
+  const name = (myLeagues || []).find((l) => String(l.league) === id)?.name;  // one of yours, never the picker's label
+  if (!name && !(myLeagues || []).some((l) => String(l.league) === id)) {
+    return showError(new Error("You're not in this league."));
+  }
+  $("leave-text").textContent = `Leave ${name || `league ${id}`}? You can rejoin later.`;
   $("leave-confirm").classList.remove("hidden");
 });
 $("leave-no").addEventListener("click", () => $("leave-confirm").classList.add("hidden"));
@@ -1053,6 +1074,7 @@ $("leave-yes").addEventListener("click", async () => {
 async function loadLeagues() {
   const {leagues} = await send("my-leagues");
   myLeagues = leagues;
+  applyControls();  // Leave and invites follow whether the open league is one of these
   const select = $("league-pick");
   select.textContent = "";
   for (const l of leagues) select.add(new Option(l.name || `League ${l.league}`, String(l.league)));
