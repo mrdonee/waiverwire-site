@@ -119,8 +119,10 @@
     body.no-league #trades-panel, body.no-league #facts-panel, body.no-league #team-bar, body.no-league #league-bar,
     body.no-league .league-only { display: none !important; }
     #join-url { min-width: 0; }
-    /* Your leagues: its parts (the join box, inviting, leaving) apart from each other */
-    .card-part, .leave-row { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+    /* Your leagues: its parts (the join box, inviting, leaving), each with a title of its own */
+    .sub { display: block; margin: 0 0 8px; font-size: 14px; font-weight: 650; color: var(--text); letter-spacing: 0;
+           text-transform: none; }
+    .card-part, .leave-row { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
     /* a call to action (Join): orange, apart from blue buttons and green/red for good/bad */
     button.cta { background: var(--cta); border-color: var(--cta); color: var(--cta-text); }
     button.cta:hover:not(:disabled) { filter: brightness(1.08); background: var(--cta); }
@@ -216,7 +218,7 @@
     #error:empty { display: none; }
     #error { margin: 0 14px 10px; padding: 8px 10px; border-radius: 8px; background: var(--bad-soft); }
   </style>
-  <link rel="stylesheet" href="v-c0a2da5f09/web.css">
+  <link rel="stylesheet" href="v-3d34d9f84d/web.css">
 </head>
 <body class="web">
   <header>
@@ -384,7 +386,7 @@
       </div>
       <h2>Your leagues</h2>
       <div class="card">
-        <label for="join-url">Join or add a league</label>
+        <label for="join-url" class="sub">Join or add a league</label>
         <div class="row" style="margin-top:4px;flex-wrap:nowrap">
           <input id="join-url" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off"
             autocorrect="off" spellcheck="false" placeholder="Paste a link or league ID">
@@ -392,8 +394,8 @@
         </div>
         <input id="league" type="hidden">
         <div class="league-only card-part">
-          <label>Invite league mates</label>
-          <p class="meta" style="margin:2px 0 8px">Send this link to anyone in your league. They can join and use
+          <h3 class="sub">Invite league mates</h3>
+          <p class="meta" style="margin:0 0 10px">Send this link to anyone in your league. They can join and use
             WaiverWire on their phone, no extension needed.</p>
           <button id="invite-make" type="button" class="primary small">Create invite link</button>
           <div id="invite-result" class="hidden">
@@ -406,7 +408,7 @@
           </div>
         </div>
         <div class="row league-only leave-row">
-          <button id="leave" type="button" class="small">Leave this league</button>
+          <button id="leave" type="button" class="link danger-text">Leave this league</button>
         </div>
         <div id="leave-confirm" class="note hidden" style="margin-top:8px">
           <p id="leave-text"></p>
@@ -462,6 +464,6 @@
     </section>
   </div>
 
-  <script type="module" src="v-c0a2da5f09/app.js"></script>
+  <script type="module" src="v-3d34d9f84d/app.js"></script>
 </body>
 </html>

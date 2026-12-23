@@ -1086,6 +1086,12 @@ function showMeLine(me) {
 function hideMe() {
   lock(false);
   $("who-card").classList.add("hidden");
+  showMeAction();
+}
+
+// Change (or Pick your name) only while the card isn't already asking
+function showMeAction() {
+  $("me-action").hidden = !$("who-card").classList.contains("hidden");
 }
 
 async function showMe(league, me, changing = false) {
@@ -1127,18 +1133,25 @@ async function showMe(league, me, changing = false) {
   select.textContent = "";
   select.add(new Option("Loading names…", ""));
   card.classList.remove("hidden");
+  showMeAction();
   if (changing) card.scrollIntoView({block: "nearest"});
-  const {teams = []} = await send("trades", {league});
+  const reply = await send("trades", {league});
   if ($("league").value.trim() !== league) return;
-  const taken = new Set((me.taken || []).map(String));
+  // every name, co-managers included (an older server: one per team, by team id)
+  const names = reply.names || (reply.teams || []).map((t) => ({team_id: t.team_id, owner_id: null, owner: t.owner}));
+  const takenOwners = new Set(me.taken_owners || []);
+  const takenTeams = new Set((me.taken || []).map(String));
+  const taken = (n) => (n.owner_id ? takenOwners.has(n.owner_id) : takenTeams.has(String(n.team_id)));
   select.textContent = "";
-  select.add(new Option(teams.length ? "Pick your name" : "No names yet", ""));
-  for (const t of teams) {
-    const o = new Option(taken.has(String(t.team_id)) ? `${t.owner} (taken)` : t.owner, String(t.team_id));
-    o.disabled = taken.has(String(t.team_id));  // another member picked it: first pick wins
+  select.add(new Option(names.length ? "Pick your name" : "No names yet", ""));
+  for (const n of names) {
+    const o = new Option(taken(n) ? `${n.owner} (taken)` : n.owner, JSON.stringify([n.team_id, n.owner_id]));
+    o.disabled = taken(n);  // another member picked it: first pick wins
+    o.dataset.team = String(n.team_id);
     select.add(o);
   }
-  if (me.team && !taken.has(String(me.team))) select.value = String(me.team);
+  const mine = [...select.options].find((o) => o.textContent === me.owner && !o.disabled);
+  if (mine) select.value = mine.value;
 }
 
 // "My team" is kept per device; who you are is on the server. On a device where My team was never set for this
@@ -1158,11 +1171,12 @@ async function fillMyTeam(league, team) {
 
 async function saveMe() {
   const league = meLeague;
-  const team = $("who-pick").value;
-  if (!league || !team) return;
+  if (!league || !$("who-pick").value) return;
+  const [teamId, owner] = JSON.parse($("who-pick").value);  // the team, and which of its managers
+  const team = String(teamId);
   $("who-save").disabled = true;
   try {
-    const r = await send("owner", {league, team});
+    const r = await send("owner", {league, team, ...(owner ? {owner} : {})});
     // "My team" starts as the pick, so nobody picks twice; it can still be switched to see another team's side.
     // A later Change moves it only if it was still on the old pick (a switch on purpose stays).
     const {myTeams = {}} = await chrome.storage.local.get("myTeams");
