@@ -10,6 +10,38 @@ import {store} from "./store.js";
 const $ = (id) => document.getElementById(id);
 const DESKTOP = "Syncing runs in the WaiverWire Chrome extension on a computer. Anyone in the league can sync, " +
   "and everyone sees it here.";
+// A public ESPN or Sleeper league: the server syncs it (server_sync.py; its schedule is in fantasy_stack.py).
+const SERVER_NOTE = "WaiverWire keeps this league up to date by itself: a full update every Tuesday morning, and " +
+  "player updates before Thursday, Sunday and Monday games during the season.";
+// A public ESPN league can also be synced from the extension, any time (a Sleeper league only by the server).
+const ALSO_EXTENSION = ' Anyone with the <a href="https://chromewebstore.google.com/detail/' +
+  'bllmjokpcnnapgmimiphfeekhfklpmok" target="_blank" rel="noopener">WaiverWire Chrome extension</a> can also sync ' +
+  "it any time.";
+let desktopNote = null;  // the page's own note (synced with the extension), with its store link
+function showSyncNote(status) {
+  const el = $("desktop-note");
+  desktopNote ??= el.innerHTML;
+  if (status?.synced_by === "server") el.innerHTML = SERVER_NOTE + (status.platform === "espn" ? ALSO_EXTENSION : "");
+  else el.innerHTML = desktopNote;
+  $("update-row").classList.toggle("hidden", status?.synced_by !== "server");  // the server can sync it now
+  $("update-status").textContent = "";
+}
+
+// "Update now" (a league the server syncs): the server updates it in the background, at most once per league
+// per 30 minutes (sync.update_now; the answer says when it can go again).
+async function updateNow() {
+  const league = $("league").value.trim();
+  $("update-now").disabled = true;
+  $("update-status").textContent = "";
+  try {
+    await callApi("POST", "/ext/sync", {league: Number(league), step: "update_now"});
+    $("update-status").textContent = "Updating. New data in about a minute.";
+  } catch (e) {
+    $("update-status").textContent = e.message;
+  } finally {
+    $("update-now").disabled = false;
+  }
+}
 const NO_LEAGUE = "You're not in a league yet.";  // the paste box above says what to do
 // Invite links always open in Safari, and the home-screen app keeps its own storage apart from Safari's, so an
 // invite opened in Safari can't reach the app (Cameron, December 2026: added the app, then signed in there). So:
@@ -109,6 +141,7 @@ const handlers = {
       showMeLine(null);
       throw e;
     }
+    showSyncNote(r);
     if (String(msg.league) === rejoinLeague) hideRejoin();  // a member again
     showMe(String(msg.league), r.me).catch(() => {});
     return r;
@@ -505,6 +538,7 @@ function adaptPage() {
   $("rejoin-go").addEventListener("click", doRejoin);
   $("rejoin-close").addEventListener("click", hideRejoin);
   $("league-pick").addEventListener("change", hideRejoin);
+  $("update-now").addEventListener("click", updateNow);
   $("paste-join").addEventListener("click", () => joinPasted());
   $("paste-url").addEventListener("keydown", (e) => { if (e.key === "Enter") joinPasted(); });
   $("join-go").addEventListener("click", () => joinPasted("join-url", "join-go"));
