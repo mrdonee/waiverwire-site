@@ -89,7 +89,7 @@
     .status { font-size: 13px; color: var(--muted); white-space: pre-wrap; margin-top: 8px; }
     .error { color: var(--bad); }
     /* The prompt card: a setup step that blocks everything else (open your league, add it, join it). */
-    .join-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    .join-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 14px;
                 background: var(--cta-soft); border-color: var(--cta); border-left: 4px solid var(--cta); }
     .join-bar p { margin: 0; font-weight: 650; color: var(--text); }
     .join-bar button { flex-shrink: 0; }
@@ -214,11 +214,8 @@
     .notice button.link { color: var(--muted); font-size: 16px; line-height: 1; }
     #plan-status:not(:empty) { margin-top: 6px; }  /* empty: no gap under "Paid until …" */
     .note { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--muted); }
-
-    #error:empty { display: none; }
-    #error { margin: 0 14px 10px; padding: 8px 10px; border-radius: 8px; background: var(--bad-soft); }
   </style>
-  <link rel="stylesheet" href="v-80097b2dab/web.css">
+  <link rel="stylesheet" href="v-2c15217f57/web.css">
 </head>
 <body class="web">
   <header>
@@ -273,7 +270,8 @@
     <p id="join-text">You're not in this league yet.</p>
     <button id="join" type="button" class="cta">Join</button>
   </div>
-  <!-- "Which one are you?": a member who joined without an ESPN check picks their name (panel.js showMe) -->
+  <!-- "Which one are you?": every member is asked once per league, in both apps; those the server requires it of
+       (me.required) answer before using the league (panel.js showMe) -->
   <div id="who-card" class="card web-who hidden">
     <p id="who-text"></p>
     <select id="who-pick" aria-label="Your name"></select>
@@ -464,6 +462,6 @@
     </section>
   </div>
 
-  <script type="module" src="v-80097b2dab/app.js"></script>
+  <script type="module" src="v-2c15217f57/app.js"></script>
 </body>
 </html>
