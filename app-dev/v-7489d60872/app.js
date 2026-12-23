@@ -409,14 +409,17 @@ async function watchAdding() {
   const league = store.get("adding");
   if (!league) return;
   document.body.classList.add("adding-league");
-  $("adding-note").textContent = "Adding your league… The current season takes a minute or two, then " +
-    "past seasons fill in.";
+  $("adding-note").textContent = "Adding your league… This usually takes under a minute, then past seasons " +
+    "fill in.";
   $("adding-note").classList.remove("hidden");
   for (let i = 0; i < 100; i++) {  // about 8 minutes, then give up quietly (the next open checks again)
     await new Promise((r) => setTimeout(r, 5000));
     try {
       await callApi("GET", `/ext/leagues?league=${encodeURIComponent(league)}`);
       store.remove("adding");
+      // Open the new league: while it loaded it wasn't in the account's list yet, so the panel had moved to
+      // another one (panel.js loadLeagues).
+      store.set("league", String(league));
       location.reload();
       return;
     } catch { /* not in yet */ }
