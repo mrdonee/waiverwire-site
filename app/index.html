@@ -110,6 +110,8 @@
     #loading-note { display: none; cursor: default; }
     body.loading-league #loading-note { display: block; }
     body.loading-league #signed-in, body.loading-league #team-bar { display: none !important; }
+    /* A league this account isn't in, or that nobody has added yet: no "My team" to pick (panel.js loadSeasons) */
+    body.outside-league #team-bar { display: none !important; }
     /* a league the server is still adding (panel.js addPublic): its note, not the tabs or the league picker */
     #adding-note { cursor: default; }
     body.adding-league #signed-in, body.adding-league #team-bar, body.adding-league #league-bar,
@@ -215,7 +217,7 @@
     #plan-status:not(:empty) { margin-top: 6px; }  /* empty: no gap under "Paid until …" */
     .note { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--muted); }
   </style>
-  <link rel="stylesheet" href="v-238443a50d/web.css">
+  <link rel="stylesheet" href="v-8e07febe1c/web.css">
 </head>
 <body class="web">
   <header>
@@ -462,6 +464,6 @@
     </section>
   </div>
 
-  <script type="module" src="v-238443a50d/app.js"></script>
+  <script type="module" src="v-8e07febe1c/app.js"></script>
 </body>
 </html>
