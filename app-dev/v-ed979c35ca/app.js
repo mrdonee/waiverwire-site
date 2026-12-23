@@ -115,33 +115,28 @@ const handlers = {
     try {
       r = await callApi("GET", `/ext/leagues?league=${encodeURIComponent(msg.league)}`);
     } catch (e) {
-      loading(false);
-      hideMe();  // not a member of this one (or it can't be read): nothing to pick
-      showMeLine(null);
+      loading(false);  // (panel.js hides "Which one are you?": not a member of this one, nothing to pick)
       throw e;
     }
     showSyncNote(r);
     if (String(msg.league) === rejoinLeague) hideRejoin();  // a member again
-    showMe(String(msg.league), r.me).catch(() => {});
-    return r;
+    return r;  // panel.js shows "Which one are you?" from its "me"
   },
   "checkout": (msg) => openStripe("/ext/billing/checkout", msg.league),
   "manage": (msg) => openStripe("/ext/billing/manage", msg.league),
   "funfacts": (msg) => callApi("GET", `/ext/funfacts?league=${encodeURIComponent(msg.league)}`),
   "league": (msg) => callApi("GET", `/ext/league?league=${encodeURIComponent(msg.league)}`),
-  "trades": (msg) => {
-    const r = callApi("GET", `/ext/trades?league=${encodeURIComponent(msg.league)}` +
-                             (msg.team ? `&team=${encodeURIComponent(msg.team)}` : "") +
-                             (msg.position ? `&position=${encodeURIComponent(msg.position)}` : ""));
-    if (!msg.team && !msg.position) names.set(String(msg.league), r);  // "Which one are you?" reuses the list
-    return r;
-  },
+  "trades": (msg) => callApi("GET", `/ext/trades?league=${encodeURIComponent(msg.league)}` +
+                                    (msg.team ? `&team=${encodeURIComponent(msg.team)}` : "") +
+                                    (msg.position ? `&position=${encodeURIComponent(msg.position)}` : "")),
+  "owner": (msg) => callApi("POST", "/ext/sync", {league: Number(msg.league), step: "owner", team: Number(msg.team)}),
 };
 
 // ---- the web's own notes (a line under the header) ----
 
 // A note goes away by itself after a few seconds; an error stays until it's tapped (or the next note).
 let sayTimer = null;
+globalThis.webSay = (text, error) => say(text, error);  // for panel.js (its "Which one are you?")
 function say(text, error = false) {
   clearTimeout(sayTimer);
   $("web-msg").textContent = text || "";
@@ -151,134 +146,17 @@ function say(text, error = false) {
   if (text && !error) sayTimer = setTimeout(() => say(), 4000);
 }
 
-// ---- "Which one are you?" ----
-// Required once per league before using it on the web: it keeps a member in the league each season while their
-// ESPN owner still has a team (members.check_owners on the server). Someone whose name isn't listed yet (joined
-// in the off-season) waits until the league's new season is drafted and synced. It's not "My team", which anyone
-// can switch to see another side. A member whose owner left the league sees a warning, with the picker in case
-// they switched ESPN accounts.
-
-let meLeague = null;  // the league the card is for
-const names = new Map();  // league -> the pending /trades reply with its team names (from the panel's own call)
-
-function namesFor(league) {
-  if (!names.has(league)) names.set(league, callApi("GET", `/ext/trades?league=${encodeURIComponent(league)}`));
-  return names.get(league).catch((e) => { names.delete(league); throw e; });
-}
-
+// ---- "Loading your league…" ----
 // Until the open league's status is in, "Loading your league…" instead of its tabs, so nothing shows before
-// "Which one are you?" when it's needed. A safety timer lets it go if no answer comes.
+// "Which one are you?" (panel.js showMe, which ends it) when it's needed. A safety timer lets it go if no answer
+// comes.
 let loadingTimer = null;
 function loading(on) {
   clearTimeout(loadingTimer);
   document.body.classList.toggle("loading-league", on);
   if (on) loadingTimer = setTimeout(() => loading(false), 10_000);
 }
-let meNow = null;  // that league's status "me"
-
-function lock(on) {
-  document.body.classList.toggle("must-pick", on);
-}
-
-// The Account tab's "You are …" line, with Change.
-function showMeLine(me) {
-  $("me-section").classList.toggle("hidden", !me?.owner);
-  $("me-line").textContent = me?.owner ? `You are ${me.owner}` : "";
-}
-
-async function showMe(league, me, changing = false) {
-  if ($("league").value.trim() !== league) return;
-  loading(false);
-  if (!me) return;
-  meLeague = league;
-  meNow = me;
-  showMeLine(me);
-  fillMyTeam(league, me.team);
-  const card = $("who-card");
-  const required = !me.owner;
-  if (!required && !me.removal && !changing) {
-    lock(false);
-    card.classList.add("hidden");
-    return;
-  }
-  lock(required);
-  $("who-text").textContent = required
-    ? "Which one are you? Pick your name to use this league. It keeps you in it each season."
-    : changing ? "Which one are you?"
-    : `${me.owner} isn't in this league's latest season, so you'll be removed on ` +
-      `${new Date(me.removal).toLocaleDateString([], {month: "short", day: "numeric"})}. ` +
-      "Switched accounts? Pick your name again.";
-  $("who-hint").classList.toggle("hidden", !required);
-  $("who-cancel").classList.toggle("hidden", !changing);
-  const select = $("who-pick");
-  select.textContent = "";
-  select.add(new Option("Loading names…", ""));
-  card.classList.remove("hidden");
-  if (changing) card.scrollIntoView({block: "nearest"});
-  const {teams = []} = await namesFor(league);
-  if ($("league").value.trim() !== league) return;
-  const taken = new Set((me.taken || []).map(String));
-  select.textContent = "";
-  select.add(new Option(teams.length ? "Pick your name" : "No names yet", ""));
-  for (const t of teams) {
-    const o = new Option(taken.has(String(t.team_id)) ? `${t.owner} (taken)` : t.owner, String(t.team_id));
-    o.disabled = taken.has(String(t.team_id));  // another member picked it: first pick wins
-    select.add(o);
-  }
-  if (me.team && !taken.has(String(me.team))) select.value = String(me.team);
-}
-
-// "My team" is kept per device; who you are is on the server. On a device where My team was never set for this
-// league (the name was picked elsewhere), start it at your own team. A team chosen here is never overwritten.
-function fillMyTeam(league, team) {
-  if (!team) return;
-  const myTeams = store.get("myTeams") || {};
-  if (myTeams[league]) return;
-  store.set("myTeams", {...myTeams, [league]: String(team)});
-  const select = $("my-team");
-  if ($("league").value.trim() === league && !select.value &&
-      [...select.options].some((o) => o.value === String(team))) {
-    select.value = String(team);
-    select.dispatchEvent(new Event("change"));  // the panel saves it and loads that team's view
-  }
-}
-
-function hideMe() {
-  lock(false);
-  $("who-card").classList.add("hidden");
-}
-
-async function saveMe() {
-  const league = meLeague;
-  const team = $("who-pick").value;
-  if (!league || !team) return;
-  $("who-save").disabled = true;
-  try {
-    const r = await callApi("POST", "/ext/sync", {league: Number(league), step: "owner", team: Number(team)});
-    // "My team" starts as the pick, so nobody picks twice; it can still be switched to see another team's side.
-    // A later Change moves it only if it was still on the old pick (a switch on purpose stays).
-    const myTeams = store.get("myTeams") || {};
-    const before = myTeams[league];
-    if (!before || String(before) === String(meNow?.team)) store.set("myTeams", {...myTeams, [league]: team});
-    if (document.body.classList.contains("must-pick")) {  // the first pick: load the league from the top
-      location.reload();
-      return;
-    }
-    hideMe();
-    meNow = {...meNow, ...r};
-    showMeLine(meNow);
-    say(`Thanks, ${r.owner || "you're set"}.`);
-    if (store.get("myTeams")?.[league] === team && $("my-team").value !== team &&
-        [...$("my-team").options].some((o) => o.value === team)) {
-      $("my-team").value = team;  // show it now, the way the panel does when "My team" changes
-      $("my-team").dispatchEvent(new Event("change"));
-    }
-  } catch (e) {
-    say(e.message, true);
-  } finally {
-    $("who-save").disabled = false;
-  }
-}
+globalThis.webLoading = loading;  // for panel.js
 
 // ---- rejoin: undo a mistaken leave, right after it ----
 
@@ -497,12 +375,7 @@ function adaptPage() {
     }
   }).observe($("join-bar"), {childList: true, characterData: true, subtree: true, attributes: true});
   $("web-msg").addEventListener("click", () => say());
-  $("who-save").addEventListener("click", saveMe);
   $("league-pick").addEventListener("change", () => loading(true));  // another league: hold until its status
-  $("who-cancel").addEventListener("click", hideMe);
-  $("me-change").addEventListener("click", () => {
-    if (meLeague && meNow) showMe(meLeague, meNow, true).catch((e) => say(e.message, true));
-  });
   $("install-go").addEventListener("click", async () => {
     installEvent?.prompt();
     closeInstallTip();
@@ -530,9 +403,7 @@ function adaptPage() {
     document.body.classList.remove("no-league");
     inLeague = false;
     $("install-tip").classList.add("hidden");
-    hideMe();
     loading(false);
-    names.clear();
     say();
   });
 }

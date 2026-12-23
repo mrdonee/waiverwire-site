@@ -25,14 +25,8 @@ button.link { min-height: 0; }
 .steps li { margin: 6px 0; line-height: 1.6; }
 .key { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid var(--border);
        border-radius: 6px; background: var(--surface-2); font-weight: 600; white-space: nowrap; }
-.web-who { margin: 8px 14px; border-left: 4px solid var(--cta); background: var(--cta-soft); }
-.web-who p { margin: 0 0 8px; font-weight: 650; }
-.web-who .row { margin-top: 8px; }
 #invite-result input { margin-top: 12px; font-size: 13px; }
 #invite-result .meta { margin-top: 6px; }
-.web-who .meta { margin: 8px 0 0; font-weight: 400; }
-/* "Which one are you?" not answered yet: only the card (and the league picker) until it is */
-body.must-pick #signed-in, body.must-pick #team-bar, body.must-pick #history-note { display: none !important; }
 /* two of them in a row: one gap between, not two */
 .web-msg:not(.hidden) + .web-tip:not(.hidden), .web-msg:not(.hidden) + .web-who,
 .web-tip:not(.hidden) + .web-who { margin-top: 0; }
