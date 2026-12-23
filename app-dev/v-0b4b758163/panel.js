@@ -418,12 +418,26 @@ function clearCache() {
   cache.league.clear();
 }
 
+// The League tab: fun facts, power rankings and records. Until both answers are in, each says "Loading…" (never
+// "None yet" for something that just hasn't arrived), and they fill in together.
 async function showFacts() {
   const list = $("facts");
   const key = league();
-  if (!cache.facts.has(key)) {
+  if (!cache.facts.has(key) || !cache.league.has(key)) {
     list.textContent = "";
-    cache.facts.set(key, await send("funfacts", {league: key}));
+    const li = document.createElement("li");
+    li.textContent = "Loading…";
+    list.appendChild(li);
+    $("power").textContent = "Loading…";
+    $("records").textContent = "Loading…";
+    $("power-key").hidden = true;
+    const [facts, page] = await Promise.all([
+      cache.facts.has(key) ? cache.facts.get(key) : send("funfacts", {league: key}),
+      cache.league.has(key) ? cache.league.get(key) : send("league", {league: key}),
+    ]);
+    cache.facts.set(key, facts);
+    cache.league.set(key, page);
+    if (league() !== key) return;  // another league opened meanwhile: its own call fills these
   }
   const r = cache.facts.get(key);
   list.textContent = "";
@@ -782,8 +796,7 @@ async function openLeague(id) {
 
 async function joinInvite(token) {
   const r = await send("join-invite", {token});
-  await openLeague(String(r.league));
-  say(`You're in ${r.name || "the league"}.`);
+  await openLeague(String(r.league));  // (it opening is the confirmation)
 }
 
 // A Sleeper league (its ID as text), or on the web app an ESPN one: the server adds it, or joins it if it's
@@ -836,8 +849,7 @@ async function watchAdding(league) {
 async function rejoin(id, name) {
   try {
     await send("rejoin", {league: id});
-    await openLeague(id);
-    say(`You're back in ${name || "the league"}.`);
+    await openLeague(id);  // (it opening is the confirmation)
   } catch (e) {
     say(e.message, true);
   }
@@ -1161,7 +1173,6 @@ async function saveMe() {
     hideMe();
     meNow = {...meNow, ...r};
     showMeLine(meNow);
-    say(`Thanks, ${r.owner || "you're set"}.`);
     if ($("my-team").value !== team && [...$("my-team").options].some((o) => o.value === team)) {
       const {myTeams: now = {}} = await chrome.storage.local.get("myTeams");
       if (now[league] === team) {
