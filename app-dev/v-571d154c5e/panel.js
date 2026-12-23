@@ -63,9 +63,10 @@ function showError(e) {
   $("error").textContent = e && !PROMPTS[e.code] ? e.message || String(e) : "";
 }
 
+// ESPN's league IDs, or WaiverWire's own for a Sleeper league (backend/sleeper.py: 14-15 digits, exact in JavaScript).
 function league() {
   const v = $("league").value.trim();
-  if (!/^\d{1,12}$/.test(v)) {
+  if (!/^\d{1,15}$/.test(v)) {
     const err = new Error("Open your league on fantasy.espn.com, or enter its league ID (Sync tab).");
     err.code = "no_league";
     throw err;
@@ -939,8 +940,12 @@ async function loadLeagues() {
   select.textContent = "";
   for (const l of leagues) select.add(new Option(l.name || `League ${l.league}`, String(l.league)));
   const current = $("league").value.trim();
-  if (leagues.some((l) => String(l.league) === current)) select.value = current;
-  $("league-bar").classList.toggle("hidden", leagues.length < 2);
+  const mine = leagues.some((l) => String(l.league) === current);
+  // The open league isn't one of this account's (left it, here or on another device): say so, rather than show
+  // the first league's name over it, and keep the picker up so another can be chosen.
+  if (current && !mine && leagues.length) select.add(new Option("Not one of your leagues", current), 0);
+  if (current) select.value = current;
+  $("league-bar").classList.toggle("hidden", leagues.length < (current && !mine ? 1 : 2));
   if (!current && leagues.length) {  // nothing open (e.g. signed in away from ESPN): open the first league
     $("league").value = String(leagues[0].league);
     await chrome.storage.local.set({league: $("league").value});
