@@ -1,6 +1,5 @@
 /* The web app's changes to the panel's own styles (panel.html), for phones and for a full browser window. */
 html { background: var(--bg); }
-html, body { height: 100%; }
 body { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
        env(safe-area-inset-left); -webkit-text-size-adjust: 100%; }
 /* a big screen: a phone-width column in the middle */
@@ -24,8 +23,6 @@ button.link { min-height: 0; }
 .steps li { margin: 6px 0; line-height: 1.6; }
 .key { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid var(--border);
        border-radius: 6px; background: var(--surface-2); font-weight: 600; white-space: nowrap; }
-#invite-result input { margin-top: 12px; font-size: 13px; }
-#invite-result .meta { margin-top: 6px; }
-/* two of them in a row: one gap between, not two */
-.msg:not(.hidden) + .web-tip:not(.hidden), .msg:not(.hidden) + .web-who,
-.web-tip:not(.hidden) + .web-who { margin-top: 0; }
+#invite-result input { font-size: 13px; }  /* the invite link: read-only, so no zoom; smaller fits more of it */
+/* the invite banner over the install tip (signed out, on an invite link): one gap between, not two */
+#invite-banner:not(.hidden) + #install-tip { margin-top: 0; }
