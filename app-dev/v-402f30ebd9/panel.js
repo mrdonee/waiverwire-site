@@ -692,13 +692,16 @@ function showTimes(status) {
   // the status is asked again until the first sync is in
   const first = !latest && status?.synced_by === "server";
   $("last-sync").textContent = status ? (first ? "Updating now…" : `Updated ${ago(latest)}`) : "";
-  if (first) recheckTimes(String(status.league));
+  if (first) recheckTimes(String(status.league), 0);
   $("last-sync").title = status ? `Full sync ${ago(full)} · players ${ago(players)}` : "";
 }
 
-// "Updating now…": the status again every 5 seconds, for up to 5 minutes, while that league stays open.
+// "Updating now…": the status again every 5 seconds, for up to 5 minutes, while that league stays open, until it
+// was updated after `since` (ms; 0: ever). Then the line says "Updated just now".
 let rechecking = null;
-async function recheckTimes(id) {
+const latestUpdate = (status) => Math.max(Date.parse(status?.synced_at || 0) || 0,
+                                          Date.parse(status?.refreshed_at || 0) || 0);
+async function recheckTimes(id, since) {
   if (rechecking === id) return;
   rechecking = id;
   try {
@@ -707,7 +710,7 @@ async function recheckTimes(id) {
       if ($("league").value.trim() !== id) break;
       let status;
       try { status = await send("status", {league: id}); } catch { continue; }
-      if (status.synced_at || status.refreshed_at) {
+      if (latestUpdate(status) > since) {
         showTimes(status);
         break;
       }
@@ -796,8 +799,7 @@ async function openLeague(id) {
 
 async function joinInvite(token) {
   const r = await send("join-invite", {token});
-  await openLeague(String(r.league));
-  say(`You're in ${r.name || "the league"}.`);
+  await openLeague(String(r.league));  // (it opening is the confirmation)
 }
 
 // A Sleeper league (its ID as text), or on the web app an ESPN one: the server adds it, or joins it if it's
@@ -850,8 +852,7 @@ async function watchAdding(league) {
 async function rejoin(id, name) {
   try {
     await send("rejoin", {league: id});
-    await openLeague(id);
-    say(`You're back in ${name || "the league"}.`);
+    await openLeague(id);  // (it opening is the confirmation)
   } catch (e) {
     say(e.message, true);
   }
@@ -961,9 +962,12 @@ $("update-now").addEventListener("click", async () => {
   }
   $("update-now").disabled = true;
   $("sync-status").classList.remove("error");
+  $("sync-status").textContent = "";
   try {
+    const before = latestUpdate(lastStatus);
     await send("update-now", {league: id});
-    $("sync-status").textContent = "Updating. New data in about a minute.";
+    $("last-sync").textContent = "Updating now…";  // until the update lands: then "Updated just now"
+    recheckTimes(id, before).catch(() => {});
   } catch (e) {
     $("sync-status").textContent = e.message;  // e.g. "Updated 4 min ago. You can update again in 6 min."
   } finally {
@@ -1175,7 +1179,6 @@ async function saveMe() {
     hideMe();
     meNow = {...meNow, ...r};
     showMeLine(meNow);
-    say(`Thanks, ${r.owner || "you're set"}.`);
     if ($("my-team").value !== team && [...$("my-team").options].some((o) => o.value === team)) {
       const {myTeams: now = {}} = await chrome.storage.local.get("myTeams");
       if (now[league] === team) {

@@ -135,7 +135,6 @@ async function acceptInvite() {
   try {
     const r = await callApi("POST", "/ext/sync", {step: "join", invite: token});
     store.set("league", String(r.league));
-    say(`You're in ${r.name || "the league"}.`);
     return true;
   } catch (e) {
     say(e.message, true);
