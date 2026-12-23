@@ -188,7 +188,7 @@
     #error:empty { display: none; }
     #error { margin: 0 14px 10px; padding: 8px 10px; border-radius: 8px; background: var(--bad-soft); }
   </style>
-  <link rel="stylesheet" href="v-24377747af/web.css">
+  <link rel="stylesheet" href="v-a20294e384/web.css">
 </head>
 <body>
   <header>
@@ -217,9 +217,9 @@
   </div>
   <div id="paste-card" class="card web-tip hidden">
     <strong>Join or add your league</strong>
-    <p class="meta">Paste an invite link from a league mate, or your ESPN league's link or ID.</p>
-    <input id="paste-url" type="url" placeholder="Invite link, or ESPN league ID" autocomplete="off"
-      autocapitalize="off"
+    <p class="meta">Paste an invite link from a league mate, or your ESPN or Sleeper league's link or ID.</p>
+    <input id="paste-url" type="text" inputmode="numeric" placeholder="Invite link, or league ID" autocomplete="off"
+      autocapitalize="off" autocorrect="off"
       spellcheck="false" aria-label="Invite link">
     <div class="row"><button id="paste-join" type="button" class="primary small">Join</button></div>
   </div>
@@ -251,8 +251,8 @@
       <button id="who-save" type="button" class="cta small">Save</button>
       <button id="who-cancel" type="button" class="small hidden">Cancel</button>
     </div>
-    <p id="who-hint" class="meta">Don't see your name? It appears once your league's new season is drafted on ESPN
-      and a league mate syncs it with the WaiverWire Chrome extension.</p>
+    <p id="who-hint" class="meta">Don't see your name? It appears once your league's new season is drafted and
+      synced.</p>
   </div>
   <!-- news for everyone, set on the server (scripts/notice.py); none set: hidden -->
   <div id="notice" class="notice hidden" role="status">
@@ -371,6 +371,8 @@
       <div class="card">
         <p id="last-sync"></p>
         <p id="desktop-note" class="meta" style="margin-top:6px">Syncing runs in the <a href="https://chromewebstore.google.com/detail/bllmjokpcnnapgmimiphfeekhfklpmok" target="_blank" rel="noopener">WaiverWire Chrome extension</a> on a computer. Anyone in the league can sync, and everyone sees it here.</p>
+        <div id="update-row" class="row hidden"><button id="update-now" type="button" class="small">Update now</button></div>
+        <p id="update-status" class="meta" role="status" aria-live="polite"></p>
         <div class="row">
           <button id="refresh" type="button" class="primary">Refresh players</button>
           <button id="sync" type="button">Full sync</button>
@@ -415,8 +417,8 @@
       <div class="card">
         <label for="join-url">Join or add another league</label>
         <div class="row" style="margin-top:4px;flex-wrap:nowrap">
-          <input id="join-url" type="url" placeholder="Invite link, or ESPN league ID" autocomplete="off"
-            autocapitalize="off"
+          <input id="join-url" type="text" inputmode="numeric" placeholder="Invite link, or league ID" autocomplete="off"
+            autocapitalize="off" autocorrect="off"
             spellcheck="false">
           <button id="join-go" type="button" class="small">Join</button>
         </div>
@@ -449,6 +451,6 @@
   </div>
 
   <p id="error" class="status error" role="alert"></p>
-  <script type="module" src="v-24377747af/app.js"></script>
+  <script type="module" src="v-a20294e384/app.js"></script>
 </body>
 </html>

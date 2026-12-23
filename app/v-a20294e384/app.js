@@ -3,12 +3,45 @@
 import {callApi} from "./api.js";
 import {finishSignIn, signIn, signOut, whoAmI} from "./auth.js";
 import {APP_URL} from "./config.js";
+import {leagueFromUrl, sleeperFromUrl} from "./league_url.js";
 import {installChrome} from "./shim.js";
 import {store} from "./store.js";
 
 const $ = (id) => document.getElementById(id);
 const DESKTOP = "Syncing runs in the WaiverWire Chrome extension on a computer. Anyone in the league can sync, " +
   "and everyone sees it here.";
+// A public ESPN or Sleeper league: the server syncs it (server_sync.py; its schedule is in fantasy_stack.py).
+const SERVER_NOTE = "WaiverWire keeps this league up to date by itself: a full update every Tuesday morning, and " +
+  "player updates before Thursday, Sunday and Monday games during the season.";
+// A public ESPN league can also be synced from the extension, any time (a Sleeper league only by the server).
+const ALSO_EXTENSION = ' Anyone with the <a href="https://chromewebstore.google.com/detail/' +
+  'bllmjokpcnnapgmimiphfeekhfklpmok" target="_blank" rel="noopener">WaiverWire Chrome extension</a> can also sync ' +
+  "it any time.";
+let desktopNote = null;  // the page's own note (synced with the extension), with its store link
+function showSyncNote(status) {
+  const el = $("desktop-note");
+  desktopNote ??= el.innerHTML;
+  if (status?.synced_by === "server") el.innerHTML = SERVER_NOTE + (status.platform === "espn" ? ALSO_EXTENSION : "");
+  else el.innerHTML = desktopNote;
+  $("update-row").classList.toggle("hidden", status?.synced_by !== "server");  // the server can sync it now
+  $("update-status").textContent = "";
+}
+
+// "Update now" (a league the server syncs): the server updates it in the background, at most once per league
+// per 30 minutes (sync.update_now; the answer says when it can go again).
+async function updateNow() {
+  const league = $("league").value.trim();
+  $("update-now").disabled = true;
+  $("update-status").textContent = "";
+  try {
+    await callApi("POST", "/ext/sync", {league: Number(league), step: "update_now"});
+    $("update-status").textContent = "Updating. New data in about a minute.";
+  } catch (e) {
+    $("update-status").textContent = e.message;
+  } finally {
+    $("update-now").disabled = false;
+  }
+}
 const NO_LEAGUE = "You're not in a league yet.";  // the paste box above says what to do
 // Invite links always open in Safari, and the home-screen app keeps its own storage apart from Safari's, so an
 // invite opened in Safari can't reach the app (Cameron, December 2026: added the app, then signed in there). So:
@@ -108,6 +141,7 @@ const handlers = {
       showMeLine(null);
       throw e;
     }
+    showSyncNote(r);
     if (String(msg.league) === rejoinLeague) hideRejoin();  // a member again
     showMe(String(msg.league), r.me).catch(() => {});
     return r;
@@ -192,9 +226,9 @@ async function showMe(league, me, changing = false) {
   $("who-text").textContent = required
     ? "Which one are you? Pick your name to use this league. It keeps you in it each season."
     : changing ? "Which one are you?"
-    : `${me.owner} isn't in this league's latest season on ESPN, so you'll be removed on ` +
+    : `${me.owner} isn't in this league's latest season, so you'll be removed on ` +
       `${new Date(me.removal).toLocaleDateString([], {month: "short", day: "numeric"})}. ` +
-      "Switched ESPN accounts? Pick your name again.";
+      "Switched accounts? Pick your name again.";
   $("who-hint").classList.toggle("hidden", !required);
   $("who-cancel").classList.toggle("hidden", !changing);
   const select = $("who-pick");
@@ -329,20 +363,67 @@ async function acceptInvite() {
 }
 
 // The paste box, for someone signed in with no league (e.g. in the home-screen app, which never saw the link).
-// Also Account → Your leagues → Join another league, for a second league (input join-url, button join-go).
+// One box for both ways in (and Account → Your leagues → Join or add another league: input join-url, button
+// join-go): an invite link joins its league; an ESPN league link or ID adds or joins that league if it's public on
+// ESPN, and a Sleeper link or ID any Sleeper league (sync step add_public: the server syncs it,
+// docs/public-espn-plan.md, docs/sleeper-plan.md).
 async function joinPasted(input = "paste-url", button = "paste-join") {
-  const m = INVITE_RE.exec($(input).value.trim());
-  if (!m) {
-    say("That doesn't look like an invite link. Copy the whole link a league mate sent you.", true);
+  const text = $(input).value.trim();
+  // Sleeper's IDs (15-20 digits) stay text: a JavaScript number would round them
+  const sleeper = sleeperFromUrl(text) || (/^\d{15,20}$/.test(text) ? text : null);
+  const espn = sleeper ? null : leagueFromUrl(text) || (/^\d{1,12}$/.test(text) ? Number(text) : null);
+  const invite = espn || sleeper ? null : INVITE_RE.exec(text);
+  if (!espn && !sleeper && !invite) {
+    say("Paste an invite link from a league mate, or your ESPN or Sleeper league's link or ID.", true);
     return;
   }
   $(button).disabled = true;
-  store.set("invite", m[1]);
-  if (await acceptInvite()) {
-    location.reload();  // load the league from the top: its status, "Which one are you?", the tabs
-    return;
+  if (espn || sleeper) {
+    await addLeague(sleeper || Number(espn));
+  } else {
+    store.set("invite", invite[1]);
+    if (await acceptInvite()) {
+      location.reload();  // load the league from the top: its status, "Which one are you?", the tabs
+      return;
+    }
   }
   $(button).disabled = false;
+}
+
+// A public ESPN league or a Sleeper league: joined at once if it's already in WaiverWire, else the server starts
+// loading it. id: an ESPN ID (a number), or a Sleeper ID as text; the answer's league is WaiverWire's own ID.
+async function addLeague(id) {
+  try {
+    const r = await callApi("POST", "/ext/sync", {league: id, step: "add_public"});
+    store.set("league", String(r.league));
+    if (r.adding) store.set("adding", String(r.league));
+    location.reload();
+  } catch (e) {
+    say(e.message, true);
+  }
+}
+
+// While the server loads a just-added league: a note instead of the tabs, checking every few seconds; the league
+// opens once its current season is in (its status answers). Past seasons keep loading behind it.
+async function watchAdding() {
+  const league = store.get("adding");
+  if (!league) return;
+  document.body.classList.add("adding-league");
+  $("adding-note").textContent = "Adding your league… This usually takes under a minute, then past seasons " +
+    "fill in.";
+  $("adding-note").classList.remove("hidden");
+  for (let i = 0; i < 100; i++) {  // about 8 minutes, then give up quietly (the next open checks again)
+    await new Promise((r) => setTimeout(r, 5000));
+    try {
+      await callApi("GET", `/ext/leagues?league=${encodeURIComponent(league)}`);
+      store.remove("adding");
+      // Open the new league: while it loaded it wasn't in the account's list yet, so the panel had moved to
+      // another one (panel.js loadLeagues).
+      store.set("league", String(league));
+      location.reload();
+      return;
+    } catch { /* not in yet */ }
+  }
 }
 
 // ---- install tip: on every visit in a phone's browser once signed in to a league, never in the installed app ----
@@ -460,6 +541,7 @@ function adaptPage() {
   $("rejoin-go").addEventListener("click", doRejoin);
   $("rejoin-close").addEventListener("click", hideRejoin);
   $("league-pick").addEventListener("change", hideRejoin);
+  $("update-now").addEventListener("click", updateNow);
   $("paste-join").addEventListener("click", () => joinPasted());
   $("paste-url").addEventListener("keydown", (e) => { if (e.key === "Enter") joinPasted(); });
   $("join-go").addEventListener("click", () => joinPasted("join-url", "join-go"));
@@ -493,6 +575,7 @@ function adaptPage() {
   await acceptInvite();
   if (await whoAmI()) loading(true);  // signed in: hold the tabs until the league's status is in
   await import("./panel.js");
+  watchAdding().catch(() => {});
   // Get the server ready for a question while the person reads and types (handler.warm_up): fire and forget.
   if (await whoAmI()) setTimeout(() => callApi("GET", "/ext/leagues?warm=1").catch(() => {}), 1500);
   showInstallTip();

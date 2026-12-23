@@ -52,3 +52,13 @@ body.no-league .league-only { display: none !important; }
 #rejoin-card { position: relative; padding-right: 40px; }
 button.link.card-close { position: absolute; top: 6px; right: 8px; min-height: 0; padding: 4px 8px; font-size: 20px;
               line-height: 1; color: var(--muted); }
+/* a league the server is still adding (app.js watchAdding): the note, not the tabs, nor the league picker (the new
+   league isn't in the account's list until its first season is in) */
+body.adding-league #signed-in, body.adding-league #team-bar, body.adding-league #league-bar, body.adding-league #paste-card,
+body.adding-league #web-loading, body.adding-league #error, body.adding-league #join-bar { display: none !important; }
+/* the web's own error notes (app.js say(…, true)): red, not the gray of a note, with a × (tapping anywhere on it
+   closes it) */
+.web-msg.error { position: relative; padding-right: 36px; background: var(--bad-soft); color: var(--bad);
+                 border-left: 3px solid var(--bad); font-weight: 550; }
+.web-msg.error::after { content: "×"; position: absolute; top: 50%; right: 12px; transform: translateY(-50%);
+                        font-size: 20px; line-height: 1; opacity: .8; }
