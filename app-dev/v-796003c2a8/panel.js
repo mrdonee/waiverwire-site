@@ -944,12 +944,12 @@ function showUpdate(status) {
   serverSynced = WEB || status?.platform === "sleeper";
   // the web app syncs nothing itself: only leagues the server syncs have the button there
   $("update-now").closest(".row").classList.toggle("hidden", WEB && status?.synced_by !== "server");
-  if (!WEB) {  // Fix a season is for leagues the extension syncs (the web app hides it for good)
-    const fix = $("resync-year").closest(".card");
-    const hide = status?.platform === "sleeper";
-    fix.classList.toggle("hidden", hide);
-    fix.previousElementSibling.classList.toggle("hidden", hide);
-  }
+  // Fix a season: the extension reloads an ESPN league's season itself; a league the server syncs (Sleeper, or any
+  // in the web app) has the server reload it. The web app can't fix one the extension syncs.
+  const fix = $("resync-year").closest(".card");
+  const noFix = WEB && status?.synced_by !== "server";
+  fix.classList.toggle("hidden", noFix);
+  fix.previousElementSibling.classList.toggle("hidden", noFix);
 }
 
 $("update-now").addEventListener("click", async () => {
@@ -977,7 +977,21 @@ $("update-now").addEventListener("click", async () => {
 
 $("resync").addEventListener("click", async () => {
   showError();
-  try { await send("resync", {league: league(), year: $("resync-year").value}); } catch (e) { showError(e); }
+  const year = $("resync-year").value;
+  if (!serverSynced) {
+    try { await send("resync", {league: league(), year}); } catch (e) { showError(e); }
+    return;
+  }
+  $("resync").disabled = true;
+  $("sync-status").classList.remove("error");
+  try {  // the server reloads it (sync.fix_season): a few minutes, then the records and awards follow
+    await send("fix-season", {league: league(), year});
+    $("sync-status").textContent = `Reloading ${year}. It takes a few minutes.`;
+  } catch (e) {
+    $("sync-status").textContent = e.message;  // e.g. "2025 was reloaded in the last day. …"
+  } finally {
+    applyControls();
+  }
 });
 
 // While a new league's past seasons load (newest first), say what works now. status: the /leagues reply, or null.
