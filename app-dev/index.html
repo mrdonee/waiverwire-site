@@ -91,7 +91,7 @@
     /* The prompt card: a setup step that blocks everything else (open your league, add it, join it). */
     .join-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 14px;
                 background: var(--cta-soft); border-color: var(--cta); border-left: 4px solid var(--cta); }
-    .join-bar p { margin: 0; font-weight: 650; color: var(--text); }
+    .join-bar p { margin: 0; font-weight: 650; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
     .join-bar button { flex-shrink: 0; }
     /* "Which one are you?" (panel.js showMe), the same orange; until it's answered, only it and the league picker */
     .web-who { margin: 8px 14px; border-left: 4px solid var(--cta); background: var(--cta-soft); }
@@ -217,7 +217,7 @@
     #plan-status:not(:empty) { margin-top: 6px; }  /* empty: no gap under "Paid until …" */
     .note { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--muted); }
   </style>
-  <link rel="stylesheet" href="v-a4a75cdbe3/web.css">
+  <link rel="stylesheet" href="v-1fdf8a3d87/web.css">
 </head>
 <body class="web">
   <header>
@@ -464,6 +464,6 @@
     </section>
   </div>
 
-  <script type="module" src="v-a4a75cdbe3/app.js"></script>
+  <script type="module" src="v-1fdf8a3d87/app.js"></script>
 </body>
 </html>
