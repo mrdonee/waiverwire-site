@@ -497,7 +497,7 @@ function adaptPage() {
   // The panel's prompt card speaks for the extension (open ESPN, Join by ESPN check, Add league by syncing). On
   // the web, joining is the paste box and adding a league is the extension's job: reword, and drop those buttons.
   const WEB_PROMPTS = {
-    "Open your league's page on ESPN, or paste a Sleeper league's link in the Sync tab.": NO_LEAGUE,
+    "Open your league's page on ESPN or Sleeper.": NO_LEAGUE,
     "You're not in this league yet.": "You're not in this league. Paste an invite link above to join it.",
     "This league isn't in WaiverWire yet.": "This league isn't in WaiverWire yet. Someone in it adds it with the " +
       "WaiverWire Chrome extension.",
