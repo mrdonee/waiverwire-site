@@ -29,7 +29,7 @@ function day(value) {
 // The prompt card at the top: what to do next, with one button, for the states that stop everything else.
 // code -> [text (or a function of the error), button label, action]; no label: just the text
 const PROMPTS = {
-  no_league: ["Open your league's page on ESPN.", "", ""],
+  no_league: ["Open your league's page on ESPN, or add a Sleeper league in the WaiverWire phone app.", "", ""],
   not_synced: ["This league isn't in WaiverWire yet.", "Add league", "add"],
   join_required: ["You're not in this league yet.", "Join", "join"],
   // A free league's questions are used up (the numbers come from the server, so changing a limit needs no update)
