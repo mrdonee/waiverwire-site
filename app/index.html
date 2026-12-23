@@ -38,7 +38,7 @@
     p { margin: 0; }
     h2 { font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
          margin: 18px 0 8px; }
-    h2:first-child { margin-top: 4px; }
+    [role="tabpanel"] > h2:first-child { margin-top: 4px; }  /* only the tab's first heading */
 
     /* header */
     header { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: var(--surface);
@@ -89,10 +89,40 @@
     .status { font-size: 13px; color: var(--muted); white-space: pre-wrap; margin-top: 8px; }
     .error { color: var(--bad); }
     /* The prompt card: a setup step that blocks everything else (open your league, add it, join it). */
-    .join-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    .join-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 14px;
                 background: var(--cta-soft); border-color: var(--cta); border-left: 4px solid var(--cta); }
     .join-bar p { margin: 0; font-weight: 650; color: var(--text); }
     .join-bar button { flex-shrink: 0; }
+    /* "Which one are you?" (panel.js showMe), the same orange; until it's answered, only it and the league picker */
+    .web-who { margin: 8px 14px; border-left: 4px solid var(--cta); background: var(--cta-soft); }
+    .web-who p { margin: 0 0 8px; font-weight: 650; }
+    .web-who .row { margin-top: 8px; }
+    .web-who .meta { margin: 8px 0 0; font-weight: 400; }
+    body.must-pick #signed-in, body.must-pick #team-bar, body.must-pick #history-note { display: none !important; }
+    /* the message line (panel.js say): a gray note that goes by itself, or a red error with a × until tapped */
+    .msg { margin: 8px 14px; padding: 10px 12px; font-size: 13px; line-height: 1.4; cursor: pointer; }
+    .msg.error { position: relative; padding-right: 36px; background: var(--bad-soft); color: var(--bad);
+                 border-left: 3px solid var(--bad); font-weight: 550; }
+    .msg.error::after { content: "×"; position: absolute; top: 50%; right: 12px; transform: translateY(-50%);
+                        font-size: 20px; line-height: 1; opacity: .8; }
+    .msg button.link { font-weight: 650; margin-left: 4px; }
+    /* signed in, the open league's status not in yet: the loading line instead of its tabs */
+    #loading-note { display: none; cursor: default; }
+    body.loading-league #loading-note { display: block; }
+    body.loading-league #signed-in, body.loading-league #team-bar { display: none !important; }
+    /* a league the server is still adding (panel.js addPublic): its note, not the tabs or the league picker */
+    #adding-note { cursor: default; }
+    body.adding-league #signed-in, body.adding-league #team-bar, body.adding-league #league-bar,
+    body.adding-league #loading-note, body.adding-league #join-bar { display: none !important; }
+    /* signed in but in no league: just the Account tab, with the join box (panel.js loadLeagues) */
+    body.no-league #tab-chat, body.no-league #tab-trades, body.no-league #tab-facts, body.no-league #chat-panel,
+    body.no-league #trades-panel, body.no-league #facts-panel, body.no-league #team-bar, body.no-league #league-bar,
+    body.no-league .league-only { display: none !important; }
+    #join-url { min-width: 0; }
+    /* Your leagues: its parts (the join box, inviting, leaving), each with a title of its own */
+    .sub { display: block; margin: 0 0 8px; font-size: 14px; font-weight: 650; color: var(--text); letter-spacing: 0;
+           text-transform: none; }
+    .card-part, .leave-row { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
     /* a call to action (Join): orange, apart from blue buttons and green/red for good/bad */
     button.cta { background: var(--cta); border-color: var(--cta); color: var(--cta-text); }
     button.cta:hover:not(:disabled) { filter: brightness(1.08); background: var(--cta); }
@@ -184,13 +214,10 @@
     .notice button.link { color: var(--muted); font-size: 16px; line-height: 1; }
     #plan-status:not(:empty) { margin-top: 6px; }  /* empty: no gap under "Paid until …" */
     .note { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--muted); }
-
-    #error:empty { display: none; }
-    #error { margin: 0 14px 10px; padding: 8px 10px; border-radius: 8px; background: var(--bad-soft); }
   </style>
-  <link rel="stylesheet" href="v-ca759b8b7f/web.css">
+  <link rel="stylesheet" href="v-238443a50d/web.css">
 </head>
-<body>
+<body class="web">
   <header>
     <img class="logo" src="icons/icon-128.png" srcset="icons/icon-128.png 1x, icons/icon-256.png 2x" alt="">
     <div class="title">
@@ -200,28 +227,12 @@
     </div>
     <button id="sign-out" type="button" class="small hidden">Sign out</button>
   </header>
-  <p id="web-loading" class="note web-msg">Loading your league…</p>
-  <p id="adding-note" class="note web-msg hidden" role="status"></p>
-  <p id="web-msg" class="note web-msg hidden" role="status"></p>
   <div id="invite-banner" class="card web-who hidden">
     <p>You're invited to a league.</p>
     <p id="invite-how" class="meta">Sign in below to join it.</p>
     <div id="invite-copy-row" class="row hidden">
       <button id="invite-copy-token" type="button" class="small">Copy invite</button>
     </div>
-  </div>
-  <div id="rejoin-card" class="card web-who hidden">
-    <button id="rejoin-close" type="button" class="link card-close" aria-label="Dismiss" title="Dismiss">×</button>
-    <p id="rejoin-text">You left this league. Left by accident?</p>
-    <div class="row"><button id="rejoin-go" type="button" class="cta small">Rejoin</button></div>
-  </div>
-  <div id="paste-card" class="card web-tip hidden">
-    <strong>Join or add your league</strong>
-    <p class="meta">Paste an invite link from a league mate, or your ESPN or Sleeper league's link or ID.</p>
-    <input id="paste-url" type="text" inputmode="numeric" placeholder="Invite link, or league ID" autocomplete="off"
-      autocapitalize="off" autocorrect="off"
-      spellcheck="false" aria-label="Invite link">
-    <div class="row"><button id="paste-join" type="button" class="primary small">Join</button></div>
   </div>
   <div id="install-tip" class="card web-tip hidden">
     <strong>Add WaiverWire to your home screen</strong>
@@ -244,6 +255,23 @@
       <button id="install-close" type="button" class="small">Not now</button>
     </div>
   </div>
+
+  <!-- news for everyone, set on the server (scripts/notice.py); none set: hidden -->
+  <div id="notice" class="notice hidden" role="status">
+    <p><span id="notice-text"></span> <a id="notice-link" target="_blank" rel="noopener" hidden>Learn more</a></p>
+    <button id="notice-close" type="button" class="link" aria-label="Dismiss" title="Dismiss">×</button>
+  </div>
+  <!-- one line for messages ("Thanks, Ann.", errors with a ×; tap to close) and the open league's loading notes -->
+  <p id="msg" class="note msg hidden" role="status"></p>
+  <p id="loading-note" class="note msg">Loading your league…</p>
+  <p id="adding-note" class="note msg hidden" role="status"></p>
+  <!-- the open league's next step (join, add, upgrade): first, above the league picker -->
+  <div id="join-bar" class="card join-bar hidden">
+    <p id="join-text">You're not in this league yet.</p>
+    <button id="join" type="button" class="cta">Join</button>
+  </div>
+  <!-- "Which one are you?": every member is asked once per league, in both apps; those the server requires it of
+       (me.required) answer before using the league (panel.js showMe) -->
   <div id="who-card" class="card web-who hidden">
     <p id="who-text"></p>
     <select id="who-pick" aria-label="Your name"></select>
@@ -254,18 +282,9 @@
     <p id="who-hint" class="meta">Don't see your name? It appears once your league's new season is drafted and
       synced.</p>
   </div>
-  <!-- news for everyone, set on the server (scripts/notice.py); none set: hidden -->
-  <div id="notice" class="notice hidden" role="status">
-    <p><span id="notice-text"></span> <a id="notice-link" target="_blank" rel="noopener" hidden>Learn more</a></p>
-    <button id="notice-close" type="button" class="link" aria-label="Dismiss" title="Dismiss">×</button>
-  </div>
   <div id="league-bar" class="team-bar hidden">
     <label for="league-pick">League</label>
     <select id="league-pick"></select>
-  </div>
-  <div id="join-bar" class="card join-bar hidden">
-    <p id="join-text">You're not in this league yet.</p>
-    <button id="join" type="button" class="cta">Join</button>
   </div>
   <div id="team-bar" class="team-bar hidden">
     <label for="my-team">My team</label>
@@ -288,7 +307,7 @@
       <button role="tab" id="tab-chat" aria-controls="chat-panel" aria-selected="true">Chat</button>
       <button role="tab" id="tab-trades" aria-controls="trades-panel" aria-selected="false" tabindex="-1">Trades</button>
       <button role="tab" id="tab-facts" aria-controls="facts-panel" aria-selected="false" tabindex="-1">League</button>
-      <button role="tab" id="tab-sync" aria-controls="sync-panel" aria-selected="false" tabindex="-1">Sync</button>
+      <button role="tab" id="tab-sync" aria-controls="sync-panel" aria-selected="false" tabindex="-1">Account</button>
     </div>
 
     <section role="tabpanel" id="chat-panel" aria-labelledby="tab-chat">
@@ -357,25 +376,12 @@
     </section>
 
     <section role="tabpanel" id="sync-panel" aria-labelledby="tab-sync" class="hidden">
-      <div id="me-section" class="hidden">
-        <h2>You</h2>
-        <div class="card">
-          <p><span id="me-line"></span> · <button id="me-change" type="button" class="link">Change</button></p>
-        </div>
-      </div>
-      <div class="card">
-        <label for="league">ESPN league ID</label>
-        <input id="league" inputmode="numeric" autocomplete="off" placeholder="Open your league on ESPN">
-      </div>
-      <h2>Status</h2>
-      <div class="card">
+      <h2 class="league-only">Status</h2>
+      <div class="card league-only">
         <p id="last-sync"></p>
-        <p id="desktop-note" class="meta" style="margin-top:6px">Syncing runs in the <a href="https://chromewebstore.google.com/detail/bllmjokpcnnapgmimiphfeekhfklpmok" target="_blank" rel="noopener">WaiverWire Chrome extension</a> on a computer, with a league member's own ESPN login, so ESPN logins never reach our servers. Anyone in the league can sync, and everyone sees it here.</p>
-        <div id="update-row" class="row hidden"><button id="update-now" type="button" class="small">Update now</button></div>
-        <p id="update-status" class="meta" role="status" aria-live="polite"></p>
+        <p id="sync-note" class="meta hidden" style="margin-top:6px"></p>
         <div class="row">
-          <button id="refresh" type="button" class="primary">Refresh players</button>
-          <button id="sync" type="button">Full sync</button>
+          <button id="update-now" type="button" class="primary">Update now</button>
         </div>
         <p id="sync-status" class="status" role="status" aria-live="polite"></p>
       </div>
@@ -390,40 +396,31 @@
           <p id="plan-status" class="meta" role="status" aria-live="polite"></p>
         </div>
       </div>
-      <h2>Invite league mates</h2>
-      <div class="card">
-        <p class="meta" style="margin:0 0 10px">Send this link to anyone in your league. They can join and use
-          WaiverWire on their phone, no extension needed.</p>
-        <button id="invite-make" type="button" class="primary small">Create invite link</button>
-        <div id="invite-result" class="hidden">
-          <input id="invite-url" readonly aria-label="Invite link" style="margin-top:12px">
-          <div class="row">
-            <button id="invite-share" type="button" class="primary small hidden">Share</button>
-            <button id="invite-copy" type="button" class="small">Copy</button>
-          </div>
-          <p id="invite-about" class="meta" style="margin-top:6px"></p>
-        </div>
-      </div>
-      <h2>Fix a season</h2>
-      <div class="card">
-        <label for="resync-year">Season</label>
-        <div class="row">
-          <select id="resync-year"><option value="">Sync first</option></select>
-          <button id="resync" type="button" disabled>Re-sync season</button>
-        </div>
-        <p class="meta" style="margin-top:4px">Reloads one season if it looks wrong.</p>
-      </div>
       <h2>Your leagues</h2>
       <div class="card">
-        <label for="join-url">Join or add another league</label>
+        <label for="join-url" class="sub">Join or add a league</label>
         <div class="row" style="margin-top:4px;flex-wrap:nowrap">
-          <input id="join-url" type="text" inputmode="numeric" placeholder="Invite link, or league ID" autocomplete="off"
-            autocapitalize="off" autocorrect="off"
-            spellcheck="false">
+          <input id="join-url" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off"
+            autocorrect="off" spellcheck="false" placeholder="Paste a link or league ID">
           <button id="join-go" type="button" class="small">Join</button>
         </div>
-        <div class="row" style="margin-top:0">
-          <button id="leave" type="button" class="small">Leave this league</button>
+        <input id="league" type="hidden">
+        <div class="league-only card-part">
+          <h3 class="sub">Invite league mates</h3>
+          <p class="meta" style="margin:0 0 10px">Send this link to anyone in your league. They can join and use
+            WaiverWire on their phone, no extension needed.</p>
+          <button id="invite-make" type="button" class="primary small">Create invite link</button>
+          <div id="invite-result" class="hidden">
+            <input id="invite-url" readonly aria-label="Invite link" style="margin-top:12px">
+            <div class="row">
+              <button id="invite-share" type="button" class="primary small hidden">Share</button>
+              <button id="invite-copy" type="button" class="small">Copy</button>
+            </div>
+            <p id="invite-about" class="meta" style="margin-top:6px"></p>
+          </div>
+        </div>
+        <div class="row league-only leave-row">
+          <button id="leave" type="button" class="link danger-text">Leave this league</button>
         </div>
         <div id="leave-confirm" class="note hidden" style="margin-top:8px">
           <p id="leave-text"></p>
@@ -432,6 +429,21 @@
             <button id="leave-no" type="button" class="small">Cancel</button>
           </div>
         </div>
+      </div>
+      <div id="me-section" class="hidden">
+        <h2>You</h2>
+        <div class="card">
+          <p><span id="me-line"></span><span id="me-action"> · <button id="me-change" type="button" class="link">Change</button></span></p>
+        </div>
+      </div>
+      <h2 class="league-only">Fix a season</h2>
+      <div class="card league-only">
+        <label for="resync-year">Season</label>
+        <div class="row">
+          <select id="resync-year"><option value="">Sync first</option></select>
+          <button id="resync" type="button" disabled>Re-sync season</button>
+        </div>
+        <p class="meta" style="margin-top:4px">Reloads one season if it looks wrong.</p>
       </div>
       <h2>Account</h2>
       <div class="card">
@@ -450,7 +462,6 @@
     </section>
   </div>
 
-  <p id="error" class="status error" role="alert"></p>
-  <script type="module" src="v-ca759b8b7f/app.js"></script>
+  <script type="module" src="v-238443a50d/app.js"></script>
 </body>
 </html>
