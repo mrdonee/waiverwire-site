@@ -3,6 +3,8 @@
 import {DEFAULT_LEAGUE, EMAIL_SIGN_IN, GOOGLE_SIGN_IN, WEB_APP_URL} from "./config.js";
 import {leagueFromUrl, sleeperFromUrl} from "./league_url.js";
 
+const WEB = document.body.classList.contains("web");  // the phone web app (web/build.py), not the extension
+
 const $ = (id) => document.getElementById(id);
 const CHAT_KEEP = 30;  // questions kept in the chat history (this browser only)
 const FOLLOW_UP_TURNS = 3;  // earlier turns sent with each question, for follow-ups (server cap: 3)
@@ -742,6 +744,9 @@ async function takeTabLeague() {
       tabSleeper = id.slice(8);
       $("league").value = tabSleeper;  // shown like an ESPN league's ID; not saved as the league to keep synced
       clearLeagueView();
+      showPlan(null);  // nothing of the last league's (plan, seasons) stays on its Sync tab
+      seasonCount = 0;
+      applyControls();
       showError({code: "not_synced_sleeper", message: PROMPTS.not_synced_sleeper[0]});
     }
     return false;
@@ -760,9 +765,41 @@ async function leagueFromTab() {
 chrome.tabs.onActivated.addListener(() => leagueFromTab().catch(() => {}));
 chrome.tabs.onUpdated.addListener((_id, info) => { if (info.url) leagueFromTab().catch(() => {}); });
 
-$("sync").addEventListener("click", async () => {
+// Update now, one button for every league: an ESPN league syncs here (a full sync loads only what's new: a finished
+// week if there is one, then this week's players); a league the server syncs (Sleeper, or any in the web app)
+// asks the server (sync.update_now, at most once per league per 10 minutes).
+let serverSynced = false;  // the open league's Update now goes to the server
+
+function showUpdate(status) {
+  serverSynced = WEB || status?.platform === "sleeper";
+  // the web app syncs nothing itself: only leagues the server syncs have the button there
+  $("update-now").closest(".row").classList.toggle("hidden", WEB && status?.synced_by !== "server");
+  if (!WEB) {  // Fix a season is for leagues the extension syncs (the web app hides it for good)
+    const fix = $("resync-year").closest(".card");
+    const hide = status?.platform === "sleeper";
+    fix.classList.toggle("hidden", hide);
+    fix.previousElementSibling.classList.toggle("hidden", hide);
+  }
+}
+
+$("update-now").addEventListener("click", async () => {
   showError();
-  try { await send("sync", {league: league()}); } catch (e) { showError(e); }
+  let id;
+  try { id = league(); } catch (e) { return showError(e); }
+  if (!serverSynced) {
+    try { await send("sync", {league: id}); } catch (e) { showError(e); }
+    return;
+  }
+  $("update-now").disabled = true;
+  $("sync-status").classList.remove("error");
+  try {
+    await send("update-now", {league: id});
+    $("sync-status").textContent = "Updating. New data in about a minute.";
+  } catch (e) {
+    $("sync-status").textContent = e.message;  // e.g. "Updated 4 min ago. You can update again in 6 min."
+  } finally {
+    applyControls();
+  }
 });
 
 $("resync").addEventListener("click", async () => {
@@ -799,6 +836,7 @@ async function loadSeasons() {
   }
   showHistory(status);
   showTimes(status);
+  showUpdate(status);
   showPlan(status?.plan);
   showNotice(status?.notice);
   applyControls();
@@ -806,7 +844,8 @@ async function loadSeasons() {
   if (!seasons.length) select.add(new Option("Sync first", ""));
   for (const y of seasons) select.add(new Option(String(y), String(y)));
   if (seasons.map(String).includes(keep)) select.value = keep;
-  $("resync").disabled = notMember || !seasons.length;
+  seasonCount = seasons.length;
+  applyControls();
 }
 
 // The notice line: news for everyone from the server, until this browser dismisses that notice (by its id).
@@ -832,9 +871,18 @@ $("notice-close").addEventListener("click", async () => {
 });
 
 // The Sync tab's actions: off while a sync runs, and for a league this account isn't in (Join first).
+let seasonCount = 0;  // the open league's seasons for Fix a season (loadSeasons)
+
 function applyControls() {
-  $("sync").disabled = $("refresh").disabled = syncing || notMember;
-  $("leave").disabled = $("invite-make").disabled = notMember;
+  // The Sync tab's buttons act on the open league, so each is on only where it applies. A league not in WaiverWire
+  // yet: an ESPN one can still be synced (that's how it's added); a Sleeper one (its own ID in the box) is added with
+  // the prompt's Add league. A league this account isn't in: nothing but the prompt's Join.
+  const open = $("league").value.trim();
+  const sleeperNotAdded = /^\d{16,20}$/.test(open);
+  const mine = !myLeagues || myLeagues.some((l) => String(l.league) === open);
+  $("update-now").disabled = syncing || notMember || sleeperNotAdded;
+  $("leave").disabled = $("invite-make").disabled = notMember || !mine;
+  $("resync").disabled = syncing || notMember || !mine || !seasonCount;
 }
 
 // ---- invite links: league mates join with the link and use WaiverWire on their phone (the web app) ----
@@ -988,9 +1036,11 @@ $("leave").addEventListener("click", () => {
   showError();
   let id;
   try { id = league(); } catch (e) { return showError(e); }
-  const name = $("league-pick").selectedOptions[0]?.textContent;
-  $("leave-text").textContent = `Leave ${name && $("league-pick").value === id ? name : `league ${id}`}? ` +
-    "You can rejoin later.";
+  const name = (myLeagues || []).find((l) => String(l.league) === id)?.name;  // one of yours, never the picker's label
+  if (!name && !(myLeagues || []).some((l) => String(l.league) === id)) {
+    return showError(new Error("You're not in this league."));
+  }
+  $("leave-text").textContent = `Leave ${name || `league ${id}`}? You can rejoin later.`;
   $("leave-confirm").classList.remove("hidden");
 });
 $("leave-no").addEventListener("click", () => $("leave-confirm").classList.add("hidden"));
@@ -1018,6 +1068,7 @@ $("leave-yes").addEventListener("click", async () => {
 async function loadLeagues() {
   const {leagues} = await send("my-leagues");
   myLeagues = leagues;
+  applyControls();  // Leave and invites follow whether the open league is one of these
   const select = $("league-pick");
   select.textContent = "";
   for (const l of leagues) select.add(new Option(l.name || `League ${l.league}`, String(l.league)));
@@ -1049,10 +1100,6 @@ $("league-pick").addEventListener("change", async () => {
   leagueChanged();
 });
 
-$("refresh").addEventListener("click", async () => {
-  showError();
-  try { await send("refresh", {league: league()}); } catch (e) { showError(e); }
-});
 
 chrome.storage.session.onChanged.addListener((changes) => {
   if (changes.sync) showSync(changes.sync.newValue);
