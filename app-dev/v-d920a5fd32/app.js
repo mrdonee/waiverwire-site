@@ -23,6 +23,24 @@ function showSyncNote(status) {
   desktopNote ??= el.innerHTML;
   if (status?.synced_by === "server") el.innerHTML = SERVER_NOTE + (status.platform === "espn" ? ALSO_EXTENSION : "");
   else el.innerHTML = desktopNote;
+  $("update-row").classList.toggle("hidden", status?.synced_by !== "server");  // the server can sync it now
+  $("update-status").textContent = "";
+}
+
+// "Update now" (a league the server syncs): the server updates it in the background, at most once per league
+// per 30 minutes (sync.update_now; the answer says when it can go again).
+async function updateNow() {
+  const league = $("league").value.trim();
+  $("update-now").disabled = true;
+  $("update-status").textContent = "";
+  try {
+    await callApi("POST", "/ext/sync", {league: Number(league), step: "update_now"});
+    $("update-status").textContent = "Updating. New data in about a minute.";
+  } catch (e) {
+    $("update-status").textContent = e.message;
+  } finally {
+    $("update-now").disabled = false;
+  }
 }
 const NO_LEAGUE = "You're not in a league yet.";  // the paste box above says what to do
 // Invite links always open in Safari, and the home-screen app keeps its own storage apart from Safari's, so an
@@ -391,14 +409,17 @@ async function watchAdding() {
   const league = store.get("adding");
   if (!league) return;
   document.body.classList.add("adding-league");
-  $("adding-note").textContent = "Adding your league… The current season takes a minute or two, then " +
-    "past seasons fill in.";
+  $("adding-note").textContent = "Adding your league… This usually takes under a minute. Older seasons keep " +
+    "loading in the background after that.";
   $("adding-note").classList.remove("hidden");
   for (let i = 0; i < 100; i++) {  // about 8 minutes, then give up quietly (the next open checks again)
     await new Promise((r) => setTimeout(r, 5000));
     try {
       await callApi("GET", `/ext/leagues?league=${encodeURIComponent(league)}`);
       store.remove("adding");
+      // Open the new league: while it loaded it wasn't in the account's list yet, so the panel had moved to
+      // another one (panel.js loadLeagues).
+      store.set("league", String(league));
       location.reload();
       return;
     } catch { /* not in yet */ }
@@ -520,6 +541,7 @@ function adaptPage() {
   $("rejoin-go").addEventListener("click", doRejoin);
   $("rejoin-close").addEventListener("click", hideRejoin);
   $("league-pick").addEventListener("change", hideRejoin);
+  $("update-now").addEventListener("click", updateNow);
   $("paste-join").addEventListener("click", () => joinPasted());
   $("paste-url").addEventListener("keydown", (e) => { if (e.key === "Enter") joinPasted(); });
   $("join-go").addEventListener("click", () => joinPasted("join-url", "join-go"));
