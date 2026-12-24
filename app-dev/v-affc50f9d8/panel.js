@@ -69,7 +69,8 @@ const emptyLeague = () => ({
   status: null,       // its status reply, once in (only a member gets one)
   code: "",           // or why there's none: one of LEAGUE_CODES
   answered: false,    // the status has answered, either way
-  waited: false,      // no answer for 10 seconds: stop saying "Loading your league…"
+  inPlace: false,     // it opened over another screen's tabs: they stay while it loads (mode "switching")
+  waited: false,      // no answer for 10 seconds: stop saying "Loading…"
   roster: null,       // its teams and names: the reply to "trades" with no team
   rosterFailed: false,
   team: "",           // "My team" here (kept in this browser for each league)
@@ -117,9 +118,10 @@ function change(changes, at = view.opened) {
 
 // The league on screen is now this one ("": none), with nothing known about it yet. openLeague() also loads it.
 function openView(league, why) {
+  const inPlace = ["switching", "no-league", "outside", "usable"].includes(mode());
   const notAdded = SLEEPER_ID.test(league);  // nothing to ask the server: it isn't in WaiverWire
   Object.assign(view, emptyLeague(), {
-    league, why, opened: view.opened + 1,
+    league, why, inPlace, opened: view.opened + 1,
     code: notAdded ? "not_synced_sleeper" : "", answered: notAdded || !league,
     sync: view.sync.running ? view.sync : {},  // a finished sync's last word was about the league before
     typed: view.typed || null,
@@ -154,7 +156,9 @@ const extensionAdds = (id) => !WEB && READABLE.test(id) && !SLEEPER_OURS.test(id
 //   starting    who's signed in isn't known yet
 //   signed-out  the sign-in card
 //   adding      the open league is being added: its note, nothing else
-//   loading     "Loading your league…", until it's clear which of the next ones it is
+//   loading     "Loading…", until it's clear which of the next ones it is (opening the panel)
+//   switching   the same, when another league was on screen: the tabs stay where they are, and only what's about the
+//               league waits (blank, its buttons off), so changing leagues doesn't blink the whole page
 //   no-league   signed in but in no league: just the Account tab, with the join box
 //   must-pick   "Which one are you?" has to be answered first
 //   outside     the open league isn't yours, or isn't in WaiverWire: its prompt, and no "My team"
@@ -164,7 +168,7 @@ function mode() {
   if (view.adding && view.adding === view.league) return "adding";
   // a league that can't be used waits for the account's list too: with others, one of them may open instead
   const known = view.league ? view.answered && (view.status || view.listAnswered) : view.listAnswered;
-  if (!known && !view.waited) return "loading";
+  if (!known && !view.waited) return view.inPlace ? "switching" : "loading";
   if (view.leagues && !view.leagues.length && !view.status) return "no-league";
   if (whoCard()?.required) return "must-pick";
   return view.code ? "outside" : "usable";
@@ -173,7 +177,7 @@ function mode() {
 // The prompt card: what to do next, with one button, for the states that stop everything else, and for a free league
 // out of questions. -> a key of PROMPTS, or ""
 function prompt(now) {
-  if (!["no-league", "outside", "usable"].includes(now) || view.busy.has("join")) return "";
+  if (!["no-league", "outside", "usable"].includes(now)) return "";
   if (view.limit && !view.status?.plan?.paid) return "upgrade";
   if (now === "no-league" && !view.league) return "no_league";
   return view.refused ? "" : view.code;
@@ -232,16 +236,22 @@ function fill(id, options, value, prefer = "") {
 function render() {
   const now = mode();
   const signedIn = !!view.account;
-  const inTabs = ["no-league", "outside", "usable"].includes(now);
+  const switching = now === "switching";
+  const inTabs = ["switching", "no-league", "outside", "usable"].includes(now);
+  const alone = now === "no-league" || (switching && !!view.leagues && !view.leagues.length);  // just the Account tab
   const {status} = view;
 
   // the header, and the sign-in card
   for (const id of ["signed-out", "signed-out-head"]) show(id, now === "signed-out");
   for (const id of ["signed-in-head", "sign-out"]) show(id, signedIn);
   $("email").textContent = signedIn ? view.account.email || "(unknown)" : "";
-  for (const [name, on] of [["loading-league", "loading"], ["adding-league", "adding"], ["must-pick", "must-pick"],
-                            ["no-league", "no-league"]]) {
-    document.body.classList.toggle(name, now === on);  // (no-league hides the other tabs and more: panel.html)
+  for (const [name, on] of [["loading-league", now === "loading" || switching], ["adding-league", now === "adding"],
+                            ["must-pick", now === "must-pick"], ["no-league", alone]]) {
+    document.body.classList.toggle(name, on);  // (no-league hides the other tabs and more: panel.html)
+  }
+  // switching: these keep their place, blank, until the new league's are in (their old text isn't redrawn)
+  for (const id of ["join-text", "join", "last-sync", "sync-note", "plan-text", "plan-actions", "plan-status", "me-text"]) {
+    $(id).classList.toggle("waiting", switching);
   }
   drawNotice();
   drawMessage();
@@ -254,12 +264,14 @@ function render() {
 
   // the prompt card, and the league it's about in the join box (not over what's typed there)
   const code = prompt(now);
-  const [words, button, action] = PROMPTS[code] || ["", "", ""];
-  show("join-bar", !!code);
-  $("join-text").textContent = typeof words === "function" ? words(view.limit) : words;
-  $("join").textContent = button;
-  $("join").dataset.action = action;
-  show("join", !!button);
+  if (!switching) {
+    const [words, button, action] = PROMPTS[code] || ["", "", ""];
+    show("join-bar", !!code);
+    $("join-text").textContent = typeof words === "function" ? words(view.limit) : words;
+    $("join").textContent = button;
+    $("join").dataset.action = action;
+    show("join", !!button);
+  }
   const inBox = view.typed ?? (view.code ? openId() : "");
   if ($("join-url").value !== inBox) $("join-url").value = inBox;
 
@@ -268,7 +280,7 @@ function render() {
 
   // "My team": the header's picker, used by Chat and Trades
   const teams = view.roster?.teams || [];
-  show("team-bar", now === "usable" && !!view.league && !(view.rosterFailed && !view.roster));
+  if (!switching) show("team-bar", now === "usable" && !!view.league && !(view.rosterFailed && !view.roster));
   fill("my-team", !signedIn || !view.league ? []
     : !view.roster ? [{value: "", text: "Loading…"}]  // not a blank menu while the teams come
     : [{value: "", text: teams.length ? "Pick your team" : "No teams yet"},
@@ -282,13 +294,13 @@ function render() {
 
   // the tabs: in no league, just the Account tab, so it's the open one
   show("signed-in", inTabs);
-  const tab = now === "no-league" ? "tab-sync" : view.tab;
+  const tab = alone ? "tab-sync" : view.tab;
   for (const t of TABS) {
     $(t).setAttribute("aria-selected", String(t === tab));
     $(t).tabIndex = t === tab ? 0 : -1;
     show($(t).getAttribute("aria-controls"), t === tab);
   }
-  drawAccountTab();
+  drawAccountTab(switching);
   $("league").value = view.league;  // (for the browser tests, and to see in dev tools; the panel never reads it)
 }
 
@@ -330,6 +342,7 @@ function drawWhoCard(now) {
   const card = ["usable", "must-pick"].includes(now) ? whoCard() : null;
   const me = view.status?.me;
   show("who-card", !!card);
+  if (now === "switching") return;
   show("me-section", !!me);
   $("me-line").textContent = me?.owner ? `You are ${me.owner}` : me ? "You haven't picked your name yet" : "";
   $("me-change").textContent = me?.owner ? "Change" : "Pick your name";
@@ -365,7 +378,7 @@ function drawLeagues(now) {
       : view.code ? "Not one of your leagues" : "Loading…"});
   }
   fill("league-pick", options, view.league);
-  show("league-bar", options.length > 1 && ["loading", "must-pick", "outside", "usable"].includes(now));
+  show("league-bar", options.length > 1 && ["loading", "switching", "must-pick", "outside", "usable"].includes(now));
 }
 
 // The Status card's note: a league the server syncs says so (both apps); on the web app, one the extension syncs
@@ -396,9 +409,22 @@ const hideUpgradeLinks = () => !!view.status?.plan && (view.status.plan.paid || 
 // The Account tab. Its buttons act on the open league, so each is on only where it applies. A league not in WaiverWire
 // yet: an ESPN one can still be synced (that's how it's added); a Sleeper one is added with the prompt's Add league.
 // A league this account isn't in: nothing but the prompt's Join.
-function drawAccountTab() {
+function drawAccountTab(switching) {
   const {status, code, busy} = view;
   const syncing = !!view.sync.running;
+  $("join").disabled = busy.has("join");  // (the prompt card's: it stays, off, while its action runs)
+  $("join-go").disabled = busy.has("join-go");
+  $("leave-yes").disabled = busy.has("leave-yes");
+  $("sync-status").textContent = view.sync.text || "";
+  $("sync-status").classList.toggle("error", !!view.sync.error);
+  show("invite-result", !!view.invite);
+  show("leave-confirm", view.leaving);
+  show("delete-confirm", view.deleting);
+  $("delete-yes").disabled = busy.has("delete-yes");
+  if (switching) {  // the rest stays as it was, off, until the new league's status says what applies
+    for (const id of ["update-now", "invite-make", "leave", "resync"]) $(id).disabled = true;
+    return;
+  }
 
   // Status. One time for people: the latest of the full sync (scores, history) and the player refresh (rosters,
   // injuries, projections); both, separately, on hover. A league the server just started syncing has no time yet:
@@ -409,8 +435,6 @@ function drawAccountTab() {
   $("last-sync").title = status ? `Full sync ${ago(Date.parse(status.synced_at || 0))} · players ` +
     ago(Date.parse(status.refreshed_at || 0)) : "";
   drawSyncNote();
-  $("sync-status").textContent = view.sync.text || "";
-  $("sync-status").classList.toggle("error", !!view.sync.error);
   // The web app syncs nothing itself: only leagues the server syncs have Update now and Fix a season there.
   const canSync = !WEB || onServer();
   $("update-now").closest(".row").classList.toggle("hidden", !canSync);
@@ -433,18 +457,14 @@ function drawAccountTab() {
   $("plan-status").textContent = view.planNote;
   for (const el of document.querySelectorAll(".upgrade-link")) el.hidden = hideUpgradeLinks();
 
-  // Your leagues: the join box, inviting, leaving
-  $("join-go").disabled = busy.has("join-go");
+  // Your leagues: inviting, leaving
   $("invite-make").disabled = !isMine() || busy.has("invite-make");
-  show("invite-result", !!view.invite);
   $("invite-url").value = view.invite?.url || "";
   $("invite-about").textContent = view.invite?.about || "";
   show("invite-share", !!navigator.share);
   $("leave").disabled = !isMine();
-  show("leave-confirm", view.leaving);
   $("leave-text").textContent = view.leaving
     ? `Leave ${listed(view.league)?.name || status?.name || `league ${view.league}`}? You can rejoin later.` : "";
-  $("leave-yes").disabled = busy.has("leave-yes");
 
   // Fix a season: only the seasons this league has (from the server), newest first. The extension reloads an ESPN
   // league's season itself; a league the server syncs has the server reload it.
@@ -454,9 +474,6 @@ function drawAccountTab() {
   fill("resync-year", seasons.length ? seasons.map((y) => ({value: y, text: y})) : [{value: "", text:
     code === "join_required" ? "Join first" : code === "not_synced_sleeper" ? "Add the league first" : "Sync first"}]);
   $("resync").disabled = syncing || !isMine() || !seasons.length || busy.has("resync");
-
-  show("delete-confirm", view.deleting);
-  $("delete-yes").disabled = busy.has("delete-yes");
 }
 
 // ---- the message line under the header: a note goes by itself after a few seconds; an error, or a note with an
@@ -770,25 +787,39 @@ function clearCache() {
 
 // The League tab: fun facts, power rankings and records. Until both answers are in, each says "Loading…" (never
 // "None yet" for something that just hasn't arrived), and they fill in together.
+let factsShown = null;  // the league whose facts are on screen
 async function showFacts() {
   const list = $("facts");
   const key = league();
-  if (!cache.facts.has(key) || !cache.league.has(key)) {
+  const at = view.opened;
+  const instead = (text) => {  // one line in place of each part
     list.textContent = "";
     const li = document.createElement("li");
-    li.textContent = "Loading…";
+    li.textContent = text;
     list.appendChild(li);
-    $("power").textContent = "Loading…";
-    $("records").textContent = "Loading…";
+    $("power").textContent = text;
+    $("records").textContent = text;
     $("power-key").hidden = true;
-    const [facts, page] = await Promise.all([
-      cache.facts.has(key) ? cache.facts.get(key) : send("funfacts", {league: key}),
-      cache.league.has(key) ? cache.league.get(key) : send("league", {league: key}),
-    ]);
-    cache.facts.set(key, facts);
-    cache.league.set(key, page);
-    if (view.league !== key) return;  // another league opened meanwhile: its own call fills these
+  };
+  if (!cache.facts.has(key) || !cache.league.has(key)) {
+    // After a sync the same facts stay on screen until the new ones are in (no flash of "Loading…").
+    const refreshing = factsShown === key;
+    if (!refreshing) instead("Loading…");
+    try {
+      const [facts, page] = await Promise.all([
+        cache.facts.has(key) ? cache.facts.get(key) : send("funfacts", {league: key}),
+        cache.league.has(key) ? cache.league.get(key) : send("league", {league: key}),
+      ]);
+      if (at !== view.opened) return;  // another league opened meanwhile: its own call fills these
+      cache.facts.set(key, facts);
+      cache.league.set(key, page);
+    } catch (e) {
+      if (at !== view.opened) return;
+      if (!refreshing) instead("Couldn't load. Open this tab again to retry.");  // not left on "Loading…"
+      throw e;
+    }
   }
+  factsShown = key;
   const r = cache.facts.get(key);
   list.textContent = "";
   $("facts-week").textContent = r.week ? `${r.year} week ${r.week}` : "This week";
@@ -874,6 +905,7 @@ function recapText(r) {
 // power rankings' season), else at the bottom, closed, as last season's.
 function showRecap(recap, latestYear) {
   const box = $("recap-section");
+  const same = recapShown && recapShown.year === recap?.year;  // a refresh: open or closed, as the person left it
   recapShown = recap?.awards?.length ? recap : null;
   box.hidden = !recapShown;
   $("recap").textContent = "";
@@ -883,7 +915,7 @@ function showRecap(recap, latestYear) {
   if (!recapShown) return;
   const fresh = !latestYear || recap.year >= latestYear;
   $("recap-title").textContent = `${recap.year} season recap`;
-  box.open = fresh;
+  if (!same) box.open = fresh;
   if (fresh) $("facts-panel").prepend(box);
   else $("facts-panel").append(box);
   for (const a of recap.awards) {
@@ -1106,6 +1138,7 @@ function clearContent() {
   $("recap-section").hidden = true;
   recapShown = null;
   tradesShown = null;
+  factsShown = null;
   $("power-title").textContent = "Power rankings";
   $("facts-week").textContent = "This week";
 }
@@ -1407,8 +1440,7 @@ async function saveMe() {
       if (follows) await saveTeam(league, team);
       if (at !== view.opened) return;
       if (required) {  // the first pick: load the league from the top
-        if (WEB) location.reload();
-        else await openLeague(league, view.why);
+        await openLeague(league, view.why);
         return;
       }
       change({status: {...view.status, me: {...view.status?.me, ...r, removal: null}}, changing: false,
