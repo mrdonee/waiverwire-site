@@ -121,6 +121,9 @@
     button.link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
     button.link.danger-text { color: var(--bad); }
     .hidden { display: none !important; }
+    /* another league is loading (panel.js mode "switching"): blank but in place, and buttons don't dim for a moment */
+    .waiting { visibility: hidden; }
+    body.loading-league #sync-panel button:disabled { opacity: 1; }
     .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 
     /* sign-in */
@@ -206,7 +209,7 @@
     #plan-status:not(:empty) { margin-top: 6px; }  /* empty: no gap under "Paid until …" */
     .note { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--muted); }
   </style>
-  <link rel="stylesheet" href="v-e2126de28c/web.css">
+  <link rel="stylesheet" href="v-73588654a3/web.css">
 </head>
 <body class="web">
   <header>
@@ -424,7 +427,7 @@
       <div id="me-section" class="hidden">
         <h2>You</h2>
         <div class="card">
-          <p><span id="me-line"></span><span id="me-action"> · <button id="me-change" type="button" class="link">Change</button></span></p>
+          <p id="me-text"><span id="me-line"></span><span id="me-action"> · <button id="me-change" type="button" class="link">Change</button></span></p>
         </div>
       </div>
       <h2 class="league-only">Fix a season</h2>
@@ -453,6 +456,6 @@
     </section>
   </div>
 
-  <script type="module" src="v-e2126de28c/app.js"></script>
+  <script type="module" src="v-73588654a3/app.js"></script>
 </body>
 </html>
