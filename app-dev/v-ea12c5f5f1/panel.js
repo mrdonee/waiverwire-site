@@ -600,7 +600,15 @@ $("my-team").addEventListener("change", async () => {
 async function loadTeams() {
   const key = `${league()}||`;
   if (!cache.trades.has(key)) {
-    const r = await send("trades", {league: league()});
+    const select = $("my-team");
+    if (!select.options.length) select.add(new Option("Loading…", ""));  // not a blank menu while the teams come
+    let r;
+    try {
+      r = await send("trades", {league: league()});
+    } catch (e) {
+      if (select.options.length === 1 && select.options[0].textContent === "Loading…") select.textContent = "";
+      throw e;
+    }
     if (!r.teams?.length) return fillTeams([]);  // not in yet (a first sync): not cached, so the next try asks again
     cache.trades.set(key, r);
   }
@@ -1117,7 +1125,8 @@ async function loadSeasons() {
     // join_required: a league others use that this account isn't in. not_synced (nobody has added it) still
     // allows Update now and the prompt's Add league: that's how a new league gets added.
     notMember = e.code === "join_required";
-    outside = notMember || e.code === "not_synced";
+    outside = notMember || ["not_synced", "not_synced_sleeper", "no_league"].includes(e.code);  // (no_league: none
+    // open, e.g. right after leaving your last one, before the league list says so)
   }
   if ($("league").value.trim() !== asked) return;  // another league opened meanwhile: its own call fills these
   document.body.classList.toggle("outside-league", outside);  // (hides "My team": panel.html)
@@ -1497,13 +1506,15 @@ $("leave-yes").addEventListener("click", async () => {
     const name = (myLeagues || []).find((l) => String(l.league) === left)?.name;
     await send("leave", {league: left});  // (and it's no longer the league to keep synced: background.js, app.js)
     $("leave-confirm").classList.add("hidden");
-    // Another league this account is still in, if any. Else stay on this one, but not as the autosync league
-    // (syncing a league you're not in would run the join check by itself): with its Join prompt if its page is open
-    // in the tab, else the start (loadLeagues); either way "Undo" rejoins.
+    // Another league this account is still in, if any; else the start ("open your league's page", the join box).
+    // Not a Join prompt for the league just left: "Undo" (below) is the way back. (Its page, opened again in the
+    // tab, offers Join again then.)
+    askedFor = null;  // (pasted earlier, maybe: no longer a league to keep open)
     const {leagues} = await send("my-leagues");
     const next = leagues[0] ? String(leagues[0].league) : "";
-    $("league").value = next || left;
+    $("league").value = next;
     if (next) await chrome.storage.local.set({league: next});
+    else await chrome.storage.local.remove("league");
     leagueChanged();
     say(`You left ${name || "the league"}.`, false, {label: "Undo", run: () => rejoin(left), league: left});
   } catch (e) {
