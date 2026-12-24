@@ -80,8 +80,10 @@ function showPrompt(code, e) {
 // ---- the message line under the header: a note goes by itself after a few seconds; an error, or a note with an
 // action (Undo), stays until it's tapped or replaced ----
 let sayTimer = null;
+let msgLeague = null;  // the league the message's action is about ("You left … Undo"): it goes once you're back in
 function say(text, error = false, action = null) {
   clearTimeout(sayTimer);
+  msgLeague = (text && action?.league) || null;
   const el = $("msg");
   el.textContent = text || "";
   if (text && action) {
@@ -598,7 +600,15 @@ $("my-team").addEventListener("change", async () => {
 async function loadTeams() {
   const key = `${league()}||`;
   if (!cache.trades.has(key)) {
-    const r = await send("trades", {league: league()});
+    const select = $("my-team");
+    if (!select.options.length) select.add(new Option("Loading…", ""));  // not a blank menu while the teams come
+    let r;
+    try {
+      r = await send("trades", {league: league()});
+    } catch (e) {
+      if (select.options.length === 1 && select.options[0].textContent === "Loading…") select.textContent = "";
+      throw e;
+    }
     if (!r.teams?.length) return fillTeams([]);  // not in yet (a first sync): not cached, so the next try asks again
     cache.trades.set(key, r);
   }
@@ -1115,7 +1125,7 @@ async function loadSeasons() {
     // join_required: a league others use that this account isn't in. not_synced (nobody has added it) still
     // allows Update now and the prompt's Add league: that's how a new league gets added.
     notMember = e.code === "join_required";
-    outside = notMember || e.code === "not_synced";
+    outside = notMember || e.code === "not_synced" || e.code === "not_synced_sleeper";
   }
   if ($("league").value.trim() !== asked) return;  // another league opened meanwhile: its own call fills these
   document.body.classList.toggle("outside-league", outside);  // (hides "My team": panel.html)
@@ -1495,14 +1505,15 @@ $("leave-yes").addEventListener("click", async () => {
     const name = (myLeagues || []).find((l) => String(l.league) === left)?.name;
     await send("leave", {league: left});  // (and it's no longer the league to keep synced: background.js, app.js)
     $("leave-confirm").classList.add("hidden");
-    // Another league this account is still in, if any. Else stay on this one, with the Join prompt (one click to
-    // rejoin), but not as the autosync league: syncing a league you're not in would run the join check by itself.
+    // Another league this account is still in, if any. Else stay on this one, but not as the autosync league
+    // (syncing a league you're not in would run the join check by itself): with its Join prompt if its page is open
+    // in the tab, else the start (loadLeagues); either way "Undo" rejoins.
     const {leagues} = await send("my-leagues");
     const next = leagues[0] ? String(leagues[0].league) : "";
     $("league").value = next || left;
     if (next) await chrome.storage.local.set({league: next});
     leagueChanged();
-    say(`You left ${name || "the league"}.`, false, {label: "Undo", run: () => rejoin(left)});
+    say(`You left ${name || "the league"}.`, false, {label: "Undo", run: () => rejoin(left), league: left});
   } catch (e) {
     showError(e);
   } finally {
@@ -1514,11 +1525,14 @@ $("leave-yes").addEventListener("click", async () => {
 async function loadLeagues() {
   const {leagues} = await send("my-leagues");
   myLeagues = leagues;
+  // back in a league you'd left (Join, an invite, its link): its "You left … Undo" has nothing left to undo
+  if (msgLeague && leagues.some((l) => String(l.league) === msgLeague)) say();
   applyControls();  // Leave and invites follow whether the open league is one of these
   document.body.classList.toggle("no-league", !leagues.length);  // just the Account tab, with the join box
   if (!leagues.length) {
     loading(false);
-    if ($("join-bar").classList.contains("hidden") || $("join-bar").dataset.code === "no_league") selectTab("tab-sync");
+    // the only tab left (the others are hidden): open it, whatever the prompt above says
+    if ($("tab-sync").getAttribute("aria-selected") !== "true") selectTab("tab-sync");
   }
   const select = $("league-pick");
   select.textContent = "";
