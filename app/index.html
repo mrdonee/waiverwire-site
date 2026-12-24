@@ -91,14 +91,13 @@
     /* The prompt card: a setup step that blocks everything else (open your league, add it, join it). */
     .join-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 14px;
                 background: var(--cta-soft); border-color: var(--cta); border-left: 4px solid var(--cta); }
-    .join-bar p { margin: 0; font-weight: 650; color: var(--text); }
+    .join-bar p { margin: 0; font-weight: 650; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
     .join-bar button { flex-shrink: 0; }
-    /* "Which one are you?" (panel.js showMe), the same orange; until it's answered, only it and the league picker */
+    /* "Which one are you?" (panel.js whoCard), the same orange; until it's answered, only it and the league picker */
     .web-who { margin: 8px 14px; border-left: 4px solid var(--cta); background: var(--cta-soft); }
     .web-who p { margin: 0 0 8px; font-weight: 650; }
     .web-who .row { margin-top: 8px; }
     .web-who .meta { margin: 8px 0 0; font-weight: 400; }
-    body.must-pick #signed-in, body.must-pick #team-bar, body.must-pick #history-note { display: none !important; }
     /* the message line (panel.js say): a gray note that goes by itself, or a red error with a × until tapped */
     .msg { margin: 8px 14px; padding: 10px 12px; font-size: 13px; line-height: 1.4; cursor: pointer; }
     .msg.error { position: relative; padding-right: 36px; background: var(--bad-soft); color: var(--bad);
@@ -106,20 +105,10 @@
     .msg.error::after { content: "×"; position: absolute; top: 50%; right: 12px; transform: translateY(-50%);
                         font-size: 20px; line-height: 1; opacity: .8; }
     .msg button.link { font-weight: 650; margin-left: 4px; }
-    /* signed in, the open league's status not in yet: the loading line instead of its tabs */
-    #loading-note { display: none; cursor: default; }
-    body.loading-league #loading-note { display: block; }
-    body.loading-league #signed-in, body.loading-league #team-bar { display: none !important; }
-    /* A league this account isn't in, or that nobody has added yet: no "My team" to pick (panel.js loadSeasons) */
-    body.outside-league #team-bar { display: none !important; }
-    /* a league the server is still adding (panel.js addPublic): its note, not the tabs or the league picker */
-    #adding-note { cursor: default; }
-    body.adding-league #signed-in, body.adding-league #team-bar, body.adding-league #league-bar,
-    body.adding-league #loading-note, body.adding-league #join-bar { display: none !important; }
-    /* signed in but in no league: just the Account tab, with the join box (panel.js loadLeagues) */
+    #loading-note, #adding-note { cursor: default; }
+    /* signed in but in no league: just the Account tab, with the join box (panel.js mode) */
     body.no-league #tab-chat, body.no-league #tab-trades, body.no-league #tab-facts, body.no-league #chat-panel,
-    body.no-league #trades-panel, body.no-league #facts-panel, body.no-league #team-bar, body.no-league #league-bar,
-    body.no-league .league-only { display: none !important; }
+    body.no-league #trades-panel, body.no-league #facts-panel, body.no-league .league-only { display: none !important; }
     #join-url { min-width: 0; }
     /* Your leagues: its parts (the join box, inviting, leaving), each with a title of its own */
     .sub { display: block; margin: 0 0 8px; font-size: 14px; font-weight: 650; color: var(--text); letter-spacing: 0;
@@ -132,6 +121,9 @@
     button.link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
     button.link.danger-text { color: var(--bad); }
     .hidden { display: none !important; }
+    /* another league is loading (panel.js mode "switching"): blank but in place, and buttons don't dim for a moment */
+    .waiting { visibility: hidden; }
+    body.loading-league #sync-panel button:disabled { opacity: 1; }
     .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 
     /* sign-in */
@@ -217,7 +209,7 @@
     #plan-status:not(:empty) { margin-top: 6px; }  /* empty: no gap under "Paid until …" */
     .note { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--muted); }
   </style>
-  <link rel="stylesheet" href="v-8e07febe1c/web.css">
+  <link rel="stylesheet" href="v-eab0ea7d59/web.css">
 </head>
 <body class="web">
   <header>
@@ -265,7 +257,7 @@
   </div>
   <!-- one line for messages ("Thanks, Ann.", errors with a ×; tap to close) and the open league's loading notes -->
   <p id="msg" class="note msg hidden" role="status"></p>
-  <p id="loading-note" class="note msg">Loading your league…</p>
+  <p id="loading-note" class="note msg hidden">Loading…</p>
   <p id="adding-note" class="note msg hidden" role="status"></p>
   <!-- the open league's next step (join, add, upgrade): first, above the league picker -->
   <div id="join-bar" class="card join-bar hidden">
@@ -273,7 +265,7 @@
     <button id="join" type="button" class="cta">Join</button>
   </div>
   <!-- "Which one are you?": every member is asked once per league, in both apps; those the server requires it of
-       (me.required) answer before using the league (panel.js showMe) -->
+       (me.required) answer before using the league (panel.js whoCard) -->
   <div id="who-card" class="card web-who hidden">
     <p id="who-text"></p>
     <select id="who-pick" aria-label="Your name"></select>
@@ -294,7 +286,7 @@
   </div>
   <p id="history-note" class="note hidden" role="status"></p>
 
-  <!-- signed-out and signed-in parts start hidden; render() shows the right one once it knows -->
+  <!-- everything whose showing depends on the state starts hidden; render() shows the right one once it knows -->
   <div id="signed-out" class="hidden">
     <div class="card">
       <h1>Welcome</h1>
@@ -435,7 +427,7 @@
       <div id="me-section" class="hidden">
         <h2>You</h2>
         <div class="card">
-          <p><span id="me-line"></span><span id="me-action"> · <button id="me-change" type="button" class="link">Change</button></span></p>
+          <p id="me-text"><span id="me-line"></span><span id="me-action"> · <button id="me-change" type="button" class="link">Change</button></span></p>
         </div>
       </div>
       <h2 class="league-only">Fix a season</h2>
@@ -464,6 +456,6 @@
     </section>
   </div>
 
-  <script type="module" src="v-8e07febe1c/app.js"></script>
+  <script type="module" src="v-eab0ea7d59/app.js"></script>
 </body>
 </html>
